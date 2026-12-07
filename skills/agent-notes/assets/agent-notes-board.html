@@ -820,6 +820,7 @@
 <!-- 内联数据插槽 -->
 <script id="embedded-data">
 window.__INLINE_DATA__ = null;
+window.__LIVE_API__ = null;
 </script>
 
 <script>
@@ -851,11 +852,14 @@ const Core = {
   nodes: [],
   repos: [],
   byId: new Map(),
+  byNotePath: new Map(),
   inCount: new Map(),
   outMap: new Map(),
   activeTab: 'baseline',
   dirHandle: null,
+  pendingHandle: null,
   lastSyncTime: 0,
+  lastDigest: '',
   repoFilter: '',
   filterQuery: '',
   stFilter: '',
@@ -960,6 +964,22 @@ function stripFencedBlocks(raw) {
     .join('\n');
 }
 
+function resolvePosixPath(baseFile, href) {
+  const cleanHref = href.split('#')[0].split('?')[0].trim();
+  if (!cleanHref || /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(cleanHref)) return '';
+  const segs = baseFile.split('/').slice(0, -1);
+  for (const part of cleanHref.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (segs.length === 0) return '';
+      segs.pop();
+    } else {
+      segs.push(part);
+    }
+  }
+  return segs.join('/').replace(/\.zh\.md$/, '.md');
+}
+
 function parseNote(raw, relPath, slugToId = new Map(), meta = {}) {
   const parseable = stripFencedBlocks(raw);
   const repo = meta.repo || '';
@@ -992,32 +1012,41 @@ function parseNote(raw, relPath, slugToId = new Map(), meta = {}) {
   const consequences = extractSection('Consequences|后果|影响|结果|结果与代价|影响与验证|后果与边界');
 
   const links = [];
-  for (const m of parseable.matchAll(/\]\(([^)]+\.md)\)/g)) {
+  for (const m of parseable.matchAll(/\]\(([^)]+\.md(?:#[^)]*)?)\)/g)) {
     let targetHref = m[1].split('#')[0].trim();
     if (targetHref.includes('://')) continue;
     targetHref = targetHref.replace(/\.zh\.md$/, '.md');
-    const segs = `${lifecycle}/${cls}/${targetHref}`.split('/');
-    const resolved = [];
-    for (const s of segs) {
-      if (!s || s === '.') continue;
-      if (s === '..') resolved.pop();
-      else resolved.push(s);
-    }
-    const cleanTarget = resolved.join('/');
-    const scopedTarget = repo ? `${repo}::${cleanTarget}` : cleanTarget;
-    const targetSlug = targetHref.split('/').pop().replace(/\.md$/, '');
-    const scopedSlug = repo ? `${repo}::slug:${targetSlug}` : targetSlug;
 
     let finalTarget = '';
-    if (slugToId.has(scopedTarget)) {
-      finalTarget = slugToId.get(scopedTarget);
-    } else if (slugToId.has(scopedSlug)) {
-      finalTarget = slugToId.get(scopedSlug);
-    } else if (!repo && slugToId.has(cleanTarget)) {
-      finalTarget = slugToId.get(cleanTarget);
-    } else if (!repo && slugToId.has(targetSlug)) {
-      finalTarget = slugToId.get(targetSlug);
+    const crossPath = resolvePosixPath(notePath, targetHref);
+    if (crossPath && slugToId.has(`path:${crossPath}`)) {
+      finalTarget = slugToId.get(`path:${crossPath}`);
     }
+
+    if (!finalTarget) {
+      const segs = `${lifecycle}/${cls}/${targetHref}`.split('/');
+      const resolved = [];
+      for (const s of segs) {
+        if (!s || s === '.') continue;
+        if (s === '..') resolved.pop();
+        else resolved.push(s);
+      }
+      const cleanTarget = resolved.join('/');
+      const scopedTarget = repo ? `${repo}::${cleanTarget}` : cleanTarget;
+      const targetSlug = targetHref.split('/').pop().replace(/\.md$/, '');
+      const scopedSlug = repo ? `${repo}::slug:${targetSlug}` : targetSlug;
+
+      if (slugToId.has(scopedTarget)) {
+        finalTarget = slugToId.get(scopedTarget);
+      } else if (slugToId.has(scopedSlug)) {
+        finalTarget = slugToId.get(scopedSlug);
+      } else if (!repo && slugToId.has(cleanTarget)) {
+        finalTarget = slugToId.get(cleanTarget);
+      } else if (!repo && slugToId.has(targetSlug)) {
+        finalTarget = slugToId.get(targetSlug);
+      }
+    }
+
     if (finalTarget && finalTarget !== id) {
       links.push(finalTarget);
     }
@@ -1127,6 +1156,7 @@ async function scanDirectory(rootHandle) {
   const slugToId = new Map();
   for (const item of entries) {
     const slug = item.relPath.split('/').pop().replace(/\.md$/, '');
+    slugToId.set(`path:${item.notePath}`, item.id);
     if (item.repo) {
       slugToId.set(`${item.repo}::${item.relPath}`, item.id);
       slugToId.set(`${item.repo}::slug:${slug}`, item.id);
@@ -1157,11 +1187,13 @@ function ingestDataset(notes) {
   }
 
   Core.byId.clear();
+  Core.byNotePath.clear();
   Core.inCount.clear();
   Core.outMap.clear();
 
   Core.nodes.forEach(n => {
     Core.byId.set(n.id, n);
+    Core.byNotePath.set(n.notePath, n.id);
     Core.outMap.set(n.id, n.outLinks || []);
   });
 
@@ -1609,6 +1641,20 @@ function closeConsole() {
 }
 
 function handleDeepLink(link) {
+  const source = Core.byId.get(Core.drawerId);
+  if (source && source.notePath) {
+    const resolvedPath = resolvePosixPath(source.notePath, link);
+    const exactId = resolvedPath && Core.byNotePath.get(resolvedPath);
+    if (exactId) {
+      openConsole(exactId);
+      return;
+    }
+    const sameRepo = Core.nodes.find(n => n.repo === source.repo && link.includes(n.slug));
+    if (sameRepo) {
+      openConsole(sameRepo.id);
+      return;
+    }
+  }
   for (const n of Core.nodes) {
     if (link.includes(n.slug)) {
       openConsole(n.id);
@@ -1653,20 +1699,63 @@ function switchDeckTab(viewId) {
   }
 }
 
+function computeNotesDigest(notes) {
+  return notes
+    .map(n => `${n.id}|${n.title}|${(n.rawBody || '').length}|${(n.outLinks || []).length}`)
+    .sort()
+    .join('\n');
+}
+
+async function triggerServeSync(silent = false) {
+  if (!window.__LIVE_API__) return;
+  const radar = document.getElementById('radar-indicator');
+  const beaconText = document.getElementById('beacon-status');
+  if (!silent) {
+    radar.className = 'radar-dot syncing';
+    beaconText.textContent = '正在刷新…';
+  }
+  try {
+    const res = await fetch(window.__LIVE_API__, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    const notes = Array.isArray(payload) ? payload : (payload.notes || []);
+    const digest = computeNotesDigest(notes);
+    if (digest !== Core.lastDigest || Core.nodes.length === 0) {
+      Core.lastDigest = digest;
+      ingestDataset(notes);
+    }
+    radar.className = 'radar-dot active';
+    beaconText.textContent = Core.repos.length > 1
+      ? `实时服务已连接（${Core.repos.length} 仓 · ${notes.length} 篇）`
+      : `实时服务已连接（${notes.length} 篇）`;
+    Core.lastSyncTime = Date.now();
+  } catch (err) {
+    console.error('Live server sync fault:', err);
+    radar.className = 'radar-dot';
+    beaconText.textContent = '服务连接断开 · 点击重试';
+  }
+}
+
 async function triggerLiveSync(silent = false) {
   if (!Core.dirHandle) return;
   const radar = document.getElementById('radar-indicator');
   const beaconText = document.getElementById('beacon-status');
-  radar.className = 'radar-dot syncing';
-  beaconText.textContent = '正在同步…';
+  if (!silent) {
+    radar.className = 'radar-dot syncing';
+    beaconText.textContent = '正在同步…';
+  }
 
   try {
     const notes = await scanDirectory(Core.dirHandle);
-    ingestDataset(notes);
+    const digest = computeNotesDigest(notes);
+    if (digest !== Core.lastDigest || Core.nodes.length === 0) {
+      Core.lastDigest = digest;
+      ingestDataset(notes);
+    }
     radar.className = 'radar-dot active';
     beaconText.textContent = Core.repos.length > 1
-      ? `已连接本地目录（${Core.repos.length} 仓 · ${notes.length} 篇）`
-      : `已连接本地目录（${notes.length} 篇）`;
+      ? `已连接 ${Core.dirHandle.name}（${Core.repos.length} 仓 · ${notes.length} 篇）`
+      : `已连接 ${Core.dirHandle.name}（${notes.length} 篇）`;
     Core.lastSyncTime = Date.now();
   } catch (err) {
     console.error('Directory sync fault:', err);
@@ -1853,53 +1942,94 @@ async function startMission() {
   document.getElementById('btn-console-close').addEventListener('click', closeConsole);
   document.getElementById('drawer-curtain').addEventListener('click', closeConsole);
 
-  async function requestDirectoryAccess() {
-    if (!('showDirectoryPicker' in window)) {
-      alert('请使用 Chrome / Edge 浏览器体验 File System Access 本地无感同步。');
+  async function requestDirectoryAccess(event) {
+    if (window.__LIVE_API__) {
+      await triggerServeSync(false);
       return;
+    }
+    if (!('showDirectoryPicker' in window)) {
+      alert('请使用 Chrome / Edge 浏览器体验 File System Access 本地无感同步，或使用 `build-board.ts --serve` 启动本地实时服务。');
+      return;
+    }
+    const forcePicker = Boolean(event && event.shiftKey);
+    if (!forcePicker && Core.pendingHandle) {
+      try {
+        const perm = await Core.pendingHandle.requestPermission({ mode: 'read' });
+        if (perm === 'granted') {
+          Core.dirHandle = Core.pendingHandle;
+          Core.pendingHandle = null;
+          await triggerLiveSync(false);
+          return;
+        }
+      } catch (err) {
+        console.warn('Re-authorization failed, falling back to picker:', err);
+      }
     }
     try {
       const handle = await window.showDirectoryPicker({ mode: 'read' });
       Core.dirHandle = handle;
+      Core.pendingHandle = null;
       await saveDirHandle(handle);
-      await triggerLiveSync();
+      await triggerLiveSync(false);
     } catch (err) {
       if (err.name !== 'AbortError') console.error('Directory request fault:', err);
     }
   }
 
   document.getElementById('beacon-sync').addEventListener('click', requestDirectoryAccess);
-  document.getElementById('btn-authorize-dir').addEventListener('click', requestDirectoryAccess);
+  document.getElementById('btn-authorize-dir').addEventListener('click', () => requestDirectoryAccess({ shiftKey: true }));
   document.getElementById('btn-mount-demo').addEventListener('click', () => loadSampleDataset());
 
-  if (window.__INLINE_DATA__ && window.__INLINE_DATA__.length) {
-    ingestDataset(window.__INLINE_DATA__);
+  if (window.__LIVE_API__) {
+    document.getElementById('beacon-sync').title = '本地实时服务模式：点击立即刷新，切回窗口与每 5 秒自动同步';
+    await triggerServeSync(false);
   } else {
+    const hasInline = Boolean(window.__INLINE_DATA__ && window.__INLINE_DATA__.length);
+    if (hasInline) {
+      Core.lastDigest = computeNotesDigest(window.__INLINE_DATA__);
+      ingestDataset(window.__INLINE_DATA__);
+      document.getElementById('beacon-status').textContent = Core.repos.length > 1
+        ? `本地快照（${Core.repos.length} 仓 · ${Core.nodes.length} 篇）· 点击连接`
+        : `本地快照（${Core.nodes.length} 篇）· 点击连接`;
+    }
+
     const saved = await loadSavedDirHandle();
     if (saved) {
-      Core.dirHandle = saved;
       try {
         if ((await saved.queryPermission({ mode: 'read' })) === 'granted') {
-          await triggerLiveSync();
+          Core.dirHandle = saved;
+          await triggerLiveSync(hasInline);
         } else {
-          document.getElementById('beacon-status').textContent = '点击确认授权';
+          Core.pendingHandle = saved;
+          document.getElementById('beacon-status').textContent = `点击一键续权（${saved.name}）`;
+          document.getElementById('beacon-sync').title = `点击直接续权 "${saved.name}" 开启自动热同步（按住 Shift 点击可切换其他目录）`;
+          if (!hasInline) {
+            document.getElementById('deck-onboarding').style.display = 'flex';
+          }
         }
       } catch {
-        document.getElementById('deck-onboarding').style.display = 'flex';
+        if (!hasInline) {
+          document.getElementById('deck-onboarding').style.display = 'flex';
+        }
       }
-    } else {
+    } else if (!hasInline) {
       document.getElementById('deck-onboarding').style.display = 'flex';
     }
   }
 
   window.addEventListener('focus', () => {
-    if (Core.dirHandle && Date.now() - Core.lastSyncTime > 2500) {
+    if (window.__LIVE_API__ && Date.now() - Core.lastSyncTime > 1500) {
+      triggerServeSync(true);
+    } else if (Core.dirHandle && Date.now() - Core.lastSyncTime > 2500) {
       triggerLiveSync(true);
     }
   });
 
   setInterval(() => {
-    if (Core.dirHandle && document.hasFocus() && Date.now() - Core.lastSyncTime > 4000) {
+    if (!document.hasFocus()) return;
+    if (window.__LIVE_API__ && Date.now() - Core.lastSyncTime > 4000) {
+      triggerServeSync(true);
+    } else if (Core.dirHandle && Date.now() - Core.lastSyncTime > 4000) {
       triggerLiveSync(true);
     }
   }, 5000);

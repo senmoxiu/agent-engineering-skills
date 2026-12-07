@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -100,6 +100,15 @@ test('build-board auto-discovers sub-repo .agents/notes, isolates same-slug link
       'utf8',
     );
 
+    // Root repo note linking across repositories via relative markdown path
+    const rootNotesDir = join(workspace, '.agents/notes/implemented/process');
+    mkdirSync(rootNotesDir, { recursive: true });
+    writeFileSync(
+      join(rootNotesDir, '2026-12-03-cross-link.md'),
+      '# Agent Note: Cross Repo Link\n\nStatus: implemented\n\n## Problem\nCoordinate repos.\n\n## Decision\nLink [Repo A Core](../../../../repo-a/.agents/notes/implemented/architecture/2026-12-01-core.md).\n\n## Alternatives considered\nNone.\n\n## Consequences\nCross-repo lineage works.\n',
+      'utf8',
+    );
+
     // Noise under node_modules must be skipped
     const noiseDir = join(workspace, 'node_modules/fake-pkg/.agents/notes/implemented/process');
     mkdirSync(noiseDir, { recursive: true });
@@ -111,33 +120,94 @@ test('build-board auto-discovers sub-repo .agents/notes, isolates same-slug link
 
     const outHtml = join(workspace, 'multi-board.html');
     const stdout = runNoteScript('build-board.ts', workspace, ['--bundle', workspace, outHtml, '多仓看板']);
-    assert.match(stdout, /发现 2 个仓库/);
-    assert.match(stdout, /共 3 篇有效 Agent Notes/);
+    assert.match(stdout, /发现 3 个仓库/);
+    assert.match(stdout, /共 4 篇有效 Agent Notes/);
 
     const html = readFileSync(outHtml, 'utf8');
     const inlineMatch = /window\.__INLINE_DATA__ = (\[[\s\S]*?\]);/.exec(html);
     assert.ok(inlineMatch, 'missing embedded __INLINE_DATA__');
     const data = JSON.parse(inlineMatch[1]);
 
-    assert.equal(data.length, 3);
+    assert.equal(data.length, 4);
     assert.ok(!data.some((n) => n.title === 'Should Ignore'), 'node_modules note must be ignored');
 
     const aCore = data.find((n) => n.id === 'repo-a::implemented/architecture/2026-12-01-core.md');
     const aFollow = data.find((n) => n.id === 'repo-a::implemented/architecture/2026-12-02-follow.md');
     const bCore = data.find((n) => n.id === 'packages/repo-b::implemented/architecture/2026-12-01-core.md');
-    assert.ok(aCore && aFollow && bCore, 'expected namespaced ids for both sub-repos');
+    const rootCross = data.find((n) => n.title === 'Cross Repo Link');
+    assert.ok(aCore && aFollow && bCore && rootCross, 'expected namespaced ids for all repos');
     assert.equal(aCore.repo, 'repo-a');
     assert.equal(aCore.notePath, 'repo-a/.agents/notes/implemented/architecture/2026-12-01-core.md');
     assert.equal(aCore.decision, 'A 决定。');
     assert.equal(aCore.alternatives, '- 方案 X：淘汰。');
     assert.equal(bCore.repo, 'packages/repo-b');
     assert.deepEqual(aFollow.outLinks, ['repo-a::implemented/architecture/2026-12-01-core.md']);
+    assert.deepEqual(rootCross.outLinks, ['repo-a::implemented/architecture/2026-12-01-core.md']);
 
     // Verify browser-side <script> in board HTML has valid JS syntax
     const scriptMatch = /<script>\s*'use strict';([\s\S]*?)<\/script>/.exec(html);
     assert.ok(scriptMatch, 'missing main board script block');
     new Function(scriptMatch[1]);
   } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('build-board --serve streams live disk updates without restarting', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'agent-notes-serve-'));
+  const child = spawn(nodeBin, [join(scriptsDir, 'build-board.ts'), '--serve', workspace, '--port', '0', '--title', '实时测试看板'], {
+    cwd: workspace,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    const repoDir = join(workspace, 'svc-a/.agents/notes/implemented/feature');
+    mkdirSync(repoDir, { recursive: true });
+    writeFileSync(
+      join(repoDir, '2026-12-07-initial.md'),
+      '# Agent Note: Initial Note\n\nStatus: implemented\n\n## Problem\nInitial.\n\n## Decision\nDone.\n\n## Alternatives considered\nNone.\n\n## Consequences\nOk.\n',
+      'utf8',
+    );
+
+    const baseUrl = await new Promise((resolveUrl, rejectUrl) => {
+      let buf = '';
+      const timer = setTimeout(() => rejectUrl(new Error(`server startup timeout: ${buf}`)), 8000);
+      child.stdout.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        const m = /http:\/\/127\.0\.0\.1:\d+/.exec(buf);
+        if (m) {
+          clearTimeout(timer);
+          resolveUrl(m[0]);
+        }
+      });
+      child.stderr.on('data', (chunk) => { buf += chunk.toString('utf8'); });
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        rejectUrl(new Error(`server exited early (${code}): ${buf}`));
+      });
+    });
+
+    const pageRes = await fetch(`${baseUrl}/`);
+    assert.equal(pageRes.status, 200);
+    const pageHtml = await pageRes.text();
+    assert.match(pageHtml, /实时测试看板/);
+    assert.match(pageHtml, /window\.__LIVE_API__ = '\/api\/notes';/);
+
+    const api1 = await (await fetch(`${baseUrl}/api/notes`)).json();
+    assert.equal(api1.notes.length, 1);
+    assert.equal(api1.notes[0].title, 'Initial Note');
+
+    // Write a brand-new note on disk while server is running
+    writeFileSync(
+      join(repoDir, '2026-12-07-added-live.md'),
+      '# Agent Note: Live Added Note\n\nStatus: implemented\n\n## Problem\nAdded live.\n\n## Decision\nAppears immediately.\n\n## Alternatives considered\nNone.\n\n## Consequences\nAuto updated.\n',
+      'utf8',
+    );
+
+    const api2 = await (await fetch(`${baseUrl}/api/notes`)).json();
+    assert.equal(api2.notes.length, 2);
+    assert.ok(api2.notes.some((n) => n.title === 'Live Added Note'));
+  } finally {
+    child.kill();
     rmSync(workspace, { recursive: true, force: true });
   }
 });

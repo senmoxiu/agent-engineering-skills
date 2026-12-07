@@ -65,9 +65,12 @@ npx tsx .agents/skills/agent-notes/scripts/archive-agent-note.ts \
   .agents/notes/implemented/<class>/<old>.md \
   --superseded-by .agents/notes/implemented/<class>/<new>.md
 
-# 生成本地热刷新决策看板 / 打包脱机单文件（支持直接选/传入含多个子仓库的父目录自动聚合）
+# 1. 生成轻量看板或脱机快照（支持直接选/传入父目录自动发现子仓库；快照模式也支持一键续权热同步）
 npx tsx .agents/skills/agent-notes/scripts/build-board.ts --init board.html "项目决策看板"
 npx tsx .agents/skills/agent-notes/scripts/build-board.ts --bundle . demo.html "多仓库决策看板"
+
+# 2. 启动零依赖本地实时服务（打开浏览器即免授权实时读取磁盘最新笔记）
+npx tsx .agents/skills/agent-notes/scripts/build-board.ts --serve . --port 4173 --title "多仓库决策看板"
 ```
 
 <p align="center">
