@@ -65,9 +65,9 @@ npx tsx .agents/skills/agent-notes/scripts/archive-agent-note.ts \
   .agents/notes/implemented/<class>/<old>.md \
   --superseded-by .agents/notes/implemented/<class>/<new>.md
 
-# 生成 ~69KB 本地热刷新决策看板 / 打包脱机单文件演示看板
+# 生成本地热刷新决策看板 / 打包脱机单文件（支持直接选/传入含多个子仓库的父目录自动聚合）
 npx tsx .agents/skills/agent-notes/scripts/build-board.ts --init board.html "项目决策看板"
-npx tsx .agents/skills/agent-notes/scripts/build-board.ts --bundle .agents/notes demo.html "项目决策看板"
+npx tsx .agents/skills/agent-notes/scripts/build-board.ts --bundle . demo.html "多仓库决策看板"
 ```
 
 <p align="center">

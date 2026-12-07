@@ -595,6 +595,21 @@
     cursor: pointer; transition: all .15s; font-weight: 600;
   }
   .action-btn-secondary:hover { color: #0F172A; border-color: #94A3B8; }
+  .repo-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 4px;
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+    background: #EEF2FF; color: #3730A3; border: 1px solid #C7D2FE;
+    max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .hud-repo-select {
+    display: none;
+    height: 32px; padding: 0 10px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border-normal); background: #FFFFFF;
+    color: var(--text-primary); font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+    cursor: pointer; max-width: 200px;
+  }
+  .hud-repo-select:focus { outline: none; border-color: var(--brand-blue); }
 </style>
 </head>
 <body>
@@ -618,6 +633,8 @@
 
   <div class="hud-grow"></div>
 
+  <select class="hud-repo-select" id="select-repo" title="按子仓库筛选全部视图"></select>
+
   <div class="hud-search">
     <svg class="search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     <input id="global-query" type="text" placeholder="快速搜索决策与避坑...">
@@ -625,7 +642,7 @@
     <div class="search-popover" id="search-popover"></div>
   </div>
 
-  <div class="sync-beacon" id="beacon-sync" title="点击选择本地 .agents/notes 目录开启纯本地热同步">
+  <div class="sync-beacon" id="beacon-sync" title="点击选择单仓目录、.agents/notes 或含多个子仓库的父目录开启纯本地热同步">
     <span class="radar-dot" id="radar-indicator"></span>
     <span id="beacon-status">连接本地目录</span>
   </div>
@@ -636,11 +653,11 @@
   <!-- 未装载引导 -->
   <div class="onboarding-deck" id="deck-onboarding" style="display:none;">
     <h2>工程决策看板</h2>
-    <p>当前尚未挂载笔记数据。本看板支持浏览器端直接授权读取本地 <code>.agents/notes</code> 目录，无需任何后端服务器与 Git 提交，本地新建或修改笔记切回浏览器即刻自动热更新。</p>
+    <p>当前尚未挂载笔记数据。支持直接选择单个 <code>.agents/notes</code>、单仓根目录，或包含多个子仓库的父目录——看板会自动发现所有子仓库下的 <code>.agents/notes</code> 并聚合展示，切回浏览器自动热刷新。</p>
     <div style="display:flex; gap:14px; margin-top:8px;">
       <button class="action-btn-primary" id="btn-authorize-dir">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-        选择本地 .agents/notes 文件夹
+        选择本地目录（支持自动扫子仓库）
       </button>
       <button class="action-btn-secondary" id="btn-mount-demo">载入标准样例演示数据</button>
     </div>
@@ -748,11 +765,8 @@
   </section>
 
   <footer style="margin-top: 24px; padding: 20px 0; border-top: 1px solid var(--border-normal); display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-tertiary); flex-wrap: wrap; gap: 12px;">
-    <div>Agent Notes · 工程决策看板 · 遵循 MIT 协议开源</div>
-    <div style="display: flex; gap: 16px; align-items: center;">
-      <span>友情链接:</span>
-      <a href="https://linux.do" target="_blank" rel="noopener noreferrer" style="color: var(--brand-blue); text-decoration: none; font-weight: 600;">LinuxDo</a>
-    </div>
+    <div>Agent Notes · 工程决策看板 · 支持单仓与多子仓库自动发现</div>
+    <div>遵循 MIT 协议</div>
   </footer>
 
 </main>
@@ -763,6 +777,7 @@
   <div class="console-header">
     <span class="status-badge" id="dr-status-badge"></span>
     <span class="class-badge" id="dr-class-badge"></span>
+    <span class="repo-badge" id="dr-repo-badge" style="display:none;"></span>
     <div style="flex:1;"></div>
     <button class="console-exit" id="btn-console-close" title="退出 (Esc)">✕</button>
   </div>
@@ -826,14 +841,22 @@ const CLASS_LABELS = {
 const DB_NAME = 'AgentNotesBoardDB';
 const STORE_NAME = 'handles';
 
+const SKIP_SUBREPO_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'build', 'out', 'coverage',
+  '.next', '.nuxt', '.turbo', 'vendor', '__pycache__', '.venv', 'venv', 'target'
+]);
+const MAX_SUBREPO_DEPTH = 4;
+
 const Core = {
   nodes: [],
+  repos: [],
   byId: new Map(),
   inCount: new Map(),
   outMap: new Map(),
   activeTab: 'baseline',
   dirHandle: null,
   lastSyncTime: 0,
+  repoFilter: '',
   filterQuery: '',
   stFilter: '',
   clsFilter: '',
@@ -843,6 +866,16 @@ const Core = {
   timelineClass: '',
   drawerId: null,
 };
+
+function getScopedNodes() {
+  if (!Core.repoFilter) return Core.nodes;
+  return Core.nodes.filter(n => n.repo === Core.repoFilter);
+}
+
+function repoBadgeHtml(n) {
+  if (!n.repo || Core.repos.length <= 1) return '';
+  return `<span class="repo-badge" title="所属仓库: ${escapeHtml(n.repo)}">📦 ${escapeHtml(n.repo)}</span>`;
+}
 
 // 全序日期比较器：date 相同时以唯一 id 兜底，保证任意刷新顺序一致
 const byDateDesc = (a, b) => (b.date || '').localeCompare(a.date || '') || a.id.localeCompare(b.id);
@@ -911,7 +944,27 @@ function parseMarkdown(text) {
   }).join('');
 }
 
-function parseNote(raw, relPath, slugToId = new Map()) {
+function stripFencedBlocks(raw) {
+  let inFence = false;
+  return raw
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(l => {
+      if (/^\s{0,3}```/.test(l)) {
+        inFence = !inFence;
+        return '';
+      }
+      return inFence ? '' : l;
+    })
+    .join('\n');
+}
+
+function parseNote(raw, relPath, slugToId = new Map(), meta = {}) {
+  const parseable = stripFencedBlocks(raw);
+  const repo = meta.repo || '';
+  const id = meta.id || relPath;
+  const notePath = meta.notePath || (meta.repoPrefix ? `${meta.repoPrefix}/.agents/notes/${relPath}` : `.agents/notes/${relPath}`);
   const slug = relPath.split('/').pop().replace(/\.md$/, '');
   const parts = relPath.split('/');
   const lifecycle = parts[0];
@@ -924,22 +977,22 @@ function parseNote(raw, relPath, slugToId = new Map()) {
   const dMatch = /^(\d{4}-\d{2}-\d{2})/.exec(slug);
   if (dMatch) date = dMatch[1];
 
-  const h1Match = /^# Agent Note[^:：]*[:：]\s*(.*)$/m.exec(raw);
+  const h1Match = /^# Agent Note[^:：]*[:：]\s*(.*)$/m.exec(parseable);
   if (h1Match) title = h1Match[1].trim();
 
   function extractSection(pattern) {
-    const re = new RegExp(`^## (?:${pattern})\\s*\\n+([\\s\\S]*?)(?=^## |\\s*$)`, 'm');
-    const m = re.exec(raw);
+    const re = new RegExp(`^## (?:${pattern})(?:[（(][^\\n]*[)）])?\\s*\\n+([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm');
+    const m = re.exec(parseable);
     return m ? m[1].trim() : '';
   }
 
   const problem = extractSection('Problem|问题');
-  const decision = extractSection('Decision|Proposal|决策|提案');
-  const alternatives = extractSection('Alternatives considered|曾考虑的替代方案|曾考虑的备选');
-  const consequences = extractSection('Consequences|后果');
+  const decision = extractSection('Decision|Proposal|决策|决定|方案|提案|提议');
+  const alternatives = extractSection('Alternatives considered|曾考虑的替代方案|曾考虑的备选|已考虑的替代方案|备选方案|替代方案|备选|其他做法');
+  const consequences = extractSection('Consequences|后果|影响|结果|结果与代价|影响与验证|后果与边界');
 
   const links = [];
-  for (const m of raw.matchAll(/\]\(([^)]+\.md)\)/g)) {
+  for (const m of parseable.matchAll(/\]\(([^)]+\.md)\)/g)) {
     let targetHref = m[1].split('#')[0].trim();
     if (targetHref.includes('://')) continue;
     targetHref = targetHref.replace(/\.zh\.md$/, '.md');
@@ -951,23 +1004,30 @@ function parseNote(raw, relPath, slugToId = new Map()) {
       else resolved.push(s);
     }
     const cleanTarget = resolved.join('/');
+    const scopedTarget = repo ? `${repo}::${cleanTarget}` : cleanTarget;
+    const targetSlug = targetHref.split('/').pop().replace(/\.md$/, '');
+    const scopedSlug = repo ? `${repo}::slug:${targetSlug}` : targetSlug;
 
     let finalTarget = '';
-    if (slugToId.has(cleanTarget)) {
+    if (slugToId.has(scopedTarget)) {
+      finalTarget = slugToId.get(scopedTarget);
+    } else if (slugToId.has(scopedSlug)) {
+      finalTarget = slugToId.get(scopedSlug);
+    } else if (!repo && slugToId.has(cleanTarget)) {
       finalTarget = slugToId.get(cleanTarget);
-    } else {
-      const targetSlug = targetHref.split('/').pop().replace(/\.md$/, '');
-      if (slugToId.has(targetSlug)) {
-        finalTarget = slugToId.get(targetSlug);
-      }
+    } else if (!repo && slugToId.has(targetSlug)) {
+      finalTarget = slugToId.get(targetSlug);
     }
-    if (finalTarget && finalTarget !== relPath) {
+    if (finalTarget && finalTarget !== id) {
       links.push(finalTarget);
     }
   }
 
   return {
-    id: relPath,
+    id,
+    repo,
+    relPath,
+    notePath,
     slug,
     lifecycle,
     cls,
@@ -983,68 +1043,130 @@ function parseNote(raw, relPath, slugToId = new Map()) {
   };
 }
 
-async function scanDirectory(rootHandle) {
-  const notesMap = new Map();
-  async function walk(dirHandle, currentPath = '') {
+async function isDirectNotesDir(dirHandle) {
+  for (const lc of LIFECYCLES) {
+    try {
+      await dirHandle.getDirectoryHandle(lc);
+      return true;
+    } catch {}
+  }
+  return false;
+}
+
+async function discoverNoteRoots(rootHandle) {
+  if (await isDirectNotesDir(rootHandle)) {
+    return [{ repoPrefix: '', handle: rootHandle }];
+  }
+
+  const found = [];
+  async function search(dirHandle, relPrefix, depth) {
+    try {
+      const agentsDir = await dirHandle.getDirectoryHandle('.agents');
+      const notesDir = await agentsDir.getDirectoryHandle('notes');
+      found.push({ repoPrefix: relPrefix, handle: notesDir });
+    } catch {}
+
+    if (depth >= MAX_SUBREPO_DEPTH) return;
     for await (const entry of dirHandle.values()) {
-      if (entry.name.startsWith('.')) continue;
-      const subPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
-      if (entry.kind === 'directory') {
-        await walk(entry, subPath);
-      } else if (entry.kind === 'file' && entry.name.endsWith('.md')) {
-        const isZh = entry.name.endsWith('.zh.md');
-        const cleanRel = isZh ? subPath.replace(/\.zh\.md$/, '.md') : subPath;
-        const parts = cleanRel.split('/');
-        if (parts.length >= 3 && LIFECYCLES.includes(parts[0])) {
-          try {
-            const file = await entry.getFile();
-            const text = await file.text();
-            if (!notesMap.has(cleanRel) || isZh) {
-              notesMap.set(cleanRel, text);
+      if (entry.kind !== 'directory') continue;
+      if (entry.name.startsWith('.') || SKIP_SUBREPO_DIRS.has(entry.name)) continue;
+      const nextPrefix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      await search(entry, nextPrefix, depth + 1);
+    }
+  }
+
+  await search(rootHandle, '', 0);
+  return found;
+}
+
+async function scanDirectory(rootHandle) {
+  const roots = await discoverNoteRoots(rootHandle);
+  const multiRepo = roots.length > 1 || (roots.length === 1 && roots[0].repoPrefix !== '');
+  const rootLabel = rootHandle.name || 'root';
+
+  const entries = [];
+  for (const rootInfo of roots) {
+    const repoName = multiRepo ? (rootInfo.repoPrefix || rootLabel) : '';
+    const notesMap = new Map();
+
+    async function walk(dirHandle, currentPath = '') {
+      for await (const entry of dirHandle.values()) {
+        if (entry.name.startsWith('.')) continue;
+        const subPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+        if (entry.kind === 'directory') {
+          await walk(entry, subPath);
+        } else if (entry.kind === 'file' && entry.name.endsWith('.md')) {
+          const isZh = entry.name.endsWith('.zh.md');
+          const cleanRel = isZh ? subPath.replace(/\.zh\.md$/, '.md') : subPath;
+          const parts = cleanRel.split('/');
+          if (parts.length >= 3 && LIFECYCLES.includes(parts[0])) {
+            try {
+              const file = await entry.getFile();
+              const text = await file.text();
+              if (!notesMap.has(cleanRel) || isZh) {
+                notesMap.set(cleanRel, text);
+              }
+            } catch (err) {
+              console.warn('Read note error:', subPath, err);
             }
-          } catch (err) {
-            console.warn('Read note error:', subPath, err);
           }
         }
       }
     }
+
+    await walk(rootInfo.handle);
+    for (const [cleanRel, text] of notesMap.entries()) {
+      const id = repoName ? `${repoName}::${cleanRel}` : cleanRel;
+      const notePath = rootInfo.repoPrefix
+        ? `${rootInfo.repoPrefix}/.agents/notes/${cleanRel}`
+        : `.agents/notes/${cleanRel}`;
+      entries.push({ repo: repoName, repoPrefix: rootInfo.repoPrefix, relPath: cleanRel, id, notePath, text });
+    }
   }
-
-  let targetHandle = rootHandle;
-  try {
-    const agentsDir = await rootHandle.getDirectoryHandle('.agents');
-    targetHandle = await agentsDir.getDirectoryHandle('notes');
-  } catch {}
-
-  await walk(targetHandle);
 
   const slugToId = new Map();
-  for (const rel of notesMap.keys()) {
-    const slug = rel.split('/').pop().replace(/\.md$/, '');
-    slugToId.set(slug, rel);
-    slugToId.set(rel, rel);
+  for (const item of entries) {
+    const slug = item.relPath.split('/').pop().replace(/\.md$/, '');
+    if (item.repo) {
+      slugToId.set(`${item.repo}::${item.relPath}`, item.id);
+      slugToId.set(`${item.repo}::slug:${slug}`, item.id);
+    } else {
+      slugToId.set(item.relPath, item.id);
+      slugToId.set(slug, item.id);
+    }
   }
 
-  const notes = [];
-  for (const [cleanRel, text] of notesMap.entries()) {
-    notes.push(parseNote(text, cleanRel, slugToId));
-  }
-  return notes;
+  return entries.map(item => parseNote(item.text, item.relPath, slugToId, {
+    repo: item.repo,
+    repoPrefix: item.repoPrefix,
+    id: item.id,
+    notePath: item.notePath,
+  }));
 }
 
 function ingestDataset(notes) {
-  Core.nodes = notes;
+  Core.nodes = notes.map(n => ({
+    ...n,
+    repo: n.repo || '',
+    relPath: n.relPath || n.id,
+    notePath: n.notePath || `.agents/notes/${n.relPath || n.id}`,
+  }));
+  Core.repos = [...new Set(Core.nodes.map(n => n.repo).filter(Boolean))].sort();
+  if (Core.repoFilter && !Core.repos.includes(Core.repoFilter)) {
+    Core.repoFilter = '';
+  }
+
   Core.byId.clear();
   Core.inCount.clear();
   Core.outMap.clear();
 
-  notes.forEach(n => {
+  Core.nodes.forEach(n => {
     Core.byId.set(n.id, n);
-    Core.outMap.set(n.id, n.outLinks);
+    Core.outMap.set(n.id, n.outLinks || []);
   });
 
-  notes.forEach(n => {
-    n.outLinks.forEach(target => {
+  Core.nodes.forEach(n => {
+    (n.outLinks || []).forEach(target => {
       if (Core.byId.has(target)) {
         Core.inCount.set(target, (Core.inCount.get(target) || 0) + 1);
       }
@@ -1053,8 +1175,27 @@ function ingestDataset(notes) {
 
   Core.nodes.sort(byDateDesc);
 
-  document.getElementById('chip-total-count').textContent = `${notes.length} 项`;
-  document.getElementById('deck-onboarding').style.display = notes.length ? 'none' : 'flex';
+  const selRepo = document.getElementById('select-repo');
+  if (selRepo) {
+    if (Core.repos.length > 1) {
+      selRepo.style.display = 'inline-block';
+      selRepo.innerHTML = `<option value="">全部仓库 (${Core.repos.length})</option>`
+        + Core.repos.map(r => {
+          const cnt = Core.nodes.filter(n => n.repo === r).length;
+          return `<option value="${escapeHtml(r)}">${escapeHtml(r)} (${cnt})</option>`;
+        }).join('');
+      selRepo.value = Core.repoFilter;
+    } else {
+      selRepo.style.display = 'none';
+      selRepo.innerHTML = '';
+    }
+  }
+
+  const scoped = getScopedNodes();
+  document.getElementById('chip-total-count').textContent = Core.repos.length > 1 && !Core.repoFilter
+    ? `${Core.repos.length} 仓 · ${scoped.length} 项`
+    : `${scoped.length} 项`;
+  document.getElementById('deck-onboarding').style.display = Core.nodes.length ? 'none' : 'flex';
 
   renderInterface();
 }
@@ -1067,7 +1208,7 @@ function renderInterface() {
 }
 
 function renderBaseline() {
-  const nodes = Core.nodes;
+  const nodes = getScopedNodes();
   const implemented = nodes.filter(n => n.lifecycle === 'implemented');
   const proposed = nodes.filter(n => n.lifecycle === 'proposed');
   const rejected = nodes.filter(n => n.lifecycle === 'rejected');
@@ -1118,6 +1259,7 @@ function renderBaseline() {
         <div>
           <div class="pillar-meta">
             <span class="class-badge cls-${safeCls}">${clsLabel}</span>
+            ${repoBadgeHtml(n)}
             <span class="weight-gauge">被引用 × ${cites}</span>
           </div>
           <div class="pillar-core-title">${title}</div>
@@ -1161,7 +1303,7 @@ function renderBaseline() {
 }
 
 function renderTimeline() {
-  const allDatedNodes = [...Core.nodes].filter(n => n.date).sort(byDateDesc);
+  const allDatedNodes = [...getScopedNodes()].filter(n => n.date).sort(byDateDesc);
 
   // 1. 统计全部月份
   const monthsMap = new Map();
@@ -1255,6 +1397,7 @@ function renderTimeline() {
               <div class="chrono-pulse"></div>
               <div class="chrono-meta-row">
                 <span class="chrono-date-badge">📅 ${escapeHtml(n.date || '进行中')}</span>
+                ${repoBadgeHtml(n)}
                 <span class="class-badge cls-${escapeHtml(n.cls)}">${escapeHtml(CLASS_LABELS[n.cls] || n.cls)}</span>
                 <span class="status-badge st-${escapeHtml(n.lifecycle)}">${escapeHtml(STATUS_LABELS[n.lifecycle] || n.lifecycle)}</span>
                 <span class="chrono-heading">${escapeHtml(n.title)}</span>
@@ -1273,7 +1416,7 @@ function renderAlternatives() {
   const q = (Core.altQuery || '').toLowerCase();
   const altItems = [];
 
-  Core.nodes.forEach(n => {
+  getScopedNodes().forEach(n => {
     const title = n.title;
     const altContent = n.alternatives;
 
@@ -1326,9 +1469,10 @@ function renderAlternatives() {
   document.getElementById('pitfalls-grid').innerHTML = filtered.length ? filtered.map(item => `
     <div class="pitfall-dossier" data-node-id="${escapeHtml(item.nodeId)}">
       <div>
-        <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
           <span class="class-badge cls-${escapeHtml(item.cls)}">${escapeHtml(CLASS_LABELS[item.cls] || item.cls)}</span>
-          <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary);">#${escapeHtml(item.nodeId.split('/').pop().replace('.md',''))}</span>
+          ${repoBadgeHtml(Core.byId.get(item.nodeId) || {})}
+          <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary);margin-left:auto;">#${escapeHtml(item.nodeId.split('/').pop().replace('.md',''))}</span>
         </div>
         <div class="hazard-banner">🚫 放弃备选：${escapeHtml(item.discarded)}</div>
         <div class="crux-evidence" style="margin-top:12px;">💡 权衡依据：${escapeHtml(item.crux)}</div>
@@ -1343,11 +1487,11 @@ function renderDirectory() {
   const st = Core.stFilter;
   const cls = Core.clsFilter;
 
-  let list = Core.nodes.filter(n => {
+  let list = getScopedNodes().filter(n => {
     if (st && n.lifecycle !== st) return false;
     if (cls && n.cls !== cls) return false;
     if (q) {
-      const hay = `${n.title} ${n.slug} ${n.problem || ''} ${n.decision || ''}`.toLowerCase();
+      const hay = `${n.repo || ''} ${n.title} ${n.slug} ${n.problem || ''} ${n.decision || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1365,7 +1509,7 @@ function renderDirectory() {
       <div class="matrix-row-cell" data-node-id="${escapeHtml(n.id)}">
         <span class="cell-index">#${String(idx + 1).padStart(3, '0')}</span>
         <span><span class="class-badge cls-${escapeHtml(n.cls)}">${escapeHtml(CLASS_LABELS[n.cls] || n.cls)}</span></span>
-        <span class="cell-title">${escapeHtml(n.title)}</span>
+        <span class="cell-title">${repoBadgeHtml(n)} ${escapeHtml(n.title)}</span>
         <span><span class="status-badge st-${escapeHtml(n.lifecycle)}">${escapeHtml(STATUS_LABELS[n.lifecycle] || n.lifecycle)}</span></span>
         <span class="cell-date">${escapeHtml(n.date || '—')}</span>
         <span class="cell-cites">${cites ? `↗ ${cites}` : ''}</span>
@@ -1388,7 +1532,17 @@ function openConsole(id) {
   clsBadge.className = `class-badge cls-${n.cls}`;
   clsBadge.textContent = CLASS_LABELS[n.cls] || n.cls;
 
-  const anchor = `// Note: 见 .agents/notes/${n.id}`;
+  const repoBadge = document.getElementById('dr-repo-badge');
+  if (repoBadge) {
+    if (n.repo) {
+      repoBadge.style.display = 'inline-flex';
+      repoBadge.textContent = `📦 ${n.repo}`;
+    } else {
+      repoBadge.style.display = 'none';
+    }
+  }
+
+  const anchor = `// Note: 见 ${n.notePath || `.agents/notes/${n.relPath || n.id}`}`;
   document.getElementById('dr-anchor-code').textContent = anchor;
   document.getElementById('btn-anchor-copy').onclick = () => {
     navigator.clipboard.writeText(anchor);
@@ -1510,7 +1664,9 @@ async function triggerLiveSync(silent = false) {
     const notes = await scanDirectory(Core.dirHandle);
     ingestDataset(notes);
     radar.className = 'radar-dot active';
-    beaconText.textContent = `已连接本地目录（${notes.length} 篇）`;
+    beaconText.textContent = Core.repos.length > 1
+      ? `已连接本地目录（${Core.repos.length} 仓 · ${notes.length} 篇）`
+      : `已连接本地目录（${notes.length} 篇）`;
     Core.lastSyncTime = Date.now();
   } catch (err) {
     console.error('Directory sync fault:', err);
@@ -1542,8 +1698,8 @@ async function startMission() {
     }
 
     const matches = [];
-    for (const n of Core.nodes) {
-      const hay = `${n.title} ${n.titleZh || ''} ${n.slug} ${n.problem || ''} ${n.problemZh || ''} ${n.decision || ''} ${n.decisionZh || ''}`.toLowerCase();
+    for (const n of getScopedNodes()) {
+      const hay = `${n.repo || ''} ${n.title} ${n.titleZh || ''} ${n.slug} ${n.problem || ''} ${n.problemZh || ''} ${n.decision || ''} ${n.decisionZh || ''}`.toLowerCase();
       if (hay.includes(q)) matches.push(n);
     }
 
@@ -1657,6 +1813,18 @@ async function startMission() {
     Core.altQuery = e.target.value;
     renderAlternatives();
   });
+
+  const selRepo = document.getElementById('select-repo');
+  if (selRepo) {
+    selRepo.addEventListener('change', e => {
+      Core.repoFilter = e.target.value;
+      const scoped = getScopedNodes();
+      document.getElementById('chip-total-count').textContent = Core.repos.length > 1 && !Core.repoFilter
+        ? `${Core.repos.length} 仓 · ${scoped.length} 项`
+        : `${scoped.length} 项`;
+      renderInterface();
+    });
+  }
 
   const selSt = document.getElementById('select-status');
   LIFECYCLES.forEach(s => selSt.innerHTML += `<option value="${s}">状态：${STATUS_LABELS[s]}</option>`);

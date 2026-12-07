@@ -160,8 +160,8 @@ npm run verify-archived            # 归档封印：头部布局、manifest 哈�
 npm run verify-notes               # 以上三线串跑（CI 用这个）
 npm run archive-agent-note -- <path> [--superseded-by <新笔记>]  # 一键归档；可选在新笔记插入互链 + 入站死链报告
 npm run check-anchors              # 软报告：若代码里有 // Note: 锚点，做双向体检；不当 CI 门
-npm run init-board                 # 生成 ~69KB 轻量看板 board.html（日常开发推荐）
-npm run bundle-board               # 打包内嵌全量数据的自包含 demo.html
+npm run init-board                 # 生成轻量看板 board.html（支持单仓与自动发现多子仓库）
+npm run bundle-board               # 打包内嵌全量数据的自包含 demo.html（支持传入单仓或父目录自动聚合子仓库）
 ```
 
 脚本位于本 Skill 的 `scripts/`，从**宿主项目根目录**调用，默认检查当前目录下的 `.agents/notes/`。先根据已加载的 `SKILL.md` 路径确定 Skill 位置，不要假定宿主根目录存在 `scripts/`，也不要切换到 Skill 目录执行。安装不会自动配置宿主的 npm scripts。

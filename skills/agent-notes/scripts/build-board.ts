@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
-import { join, resolve, relative, dirname } from 'node:path';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -15,23 +15,57 @@ if (!existsSync(templatePath)) {
   process.exit(1);
 }
 
-// 检查参数
 const isInitMode = args.includes('--init');
 const isForce = args.includes('--force') || args.includes('-f');
 const isMetadataOnly = args.includes('--metadata-only');
 const cleanArgs = args.filter((a: string) => !a.startsWith('--') && !a.startsWith('-'));
 
-function checkTargetSafety(targetPath: string) {
+const LIFECYCLES = ['implemented', 'proposed', 'rejected', 'archived'] as const;
+const SKIP_SUBREPO_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'build', 'out', 'coverage',
+  '.next', '.nuxt', '.turbo', 'vendor', '__pycache__', '.venv', 'venv', 'target',
+]);
+const MAX_SUBREPO_DEPTH = 4;
+
+interface DiscoveredNoteRoot {
+  repoPrefix: string;
+  notesDir: string;
+}
+
+interface ParsedBoardNote {
+  id: string;
+  repo: string;
+  relPath: string;
+  notePath: string;
+  slug: string;
+  lifecycle: string;
+  cls: string;
+  date: string;
+  title: string;
+  status: string;
+  problem: string;
+  decision: string;
+  alternatives: string;
+  consequences: string;
+  outLinks: string[];
+  rawBody: string;
+}
+
+function checkTargetSafety(targetPath: string): void {
   if (existsSync(targetPath) && !isForce) {
+    let existing = '';
     try {
-      const existing = readFileSync(targetPath, 'utf8');
-      const isBoard = existing.includes('generator" content="agent-notes-board"') || existing.includes('id="brand-project-title"');
-      if (!isBoard) {
-        console.error(`❌ 错误：目标文件已存在 (${targetPath}) 且并非看板生成文件！`);
-        console.error(`💡 为防止意外覆盖已有项目页面（如 Vite/React/Vue 项目的 index.html），请指定其他输出路径或传入 --force 确认覆盖。`);
-        process.exit(1);
-      }
-    } catch {}
+      existing = readFileSync(targetPath, 'utf8');
+    } catch (_unreadable) {
+      // Unreadable existing file is treated as non-board and blocked unless --force is passed.
+      return;
+    }
+    const isBoard = existing.includes('generator" content="agent-notes-board"') || existing.includes('id="brand-project-title"');
+    if (!isBoard) {
+      console.error(`❌ 错误：目标文件已存在 (${targetPath}) 且并非看板生成文件！`);
+      console.error('💡 为防止意外覆盖已有项目页面（如 Vite/React/Vue 项目的 index.html），请指定其他输出路径或传入 --force 确认覆盖。');
+      process.exit(1);
+    }
   }
 }
 
@@ -45,22 +79,20 @@ if (isInitMode) {
   template = template.replace('id="brand-project-title">工程决策看板<', () => `id="brand-project-title">${projectName}<`);
 
   writeFileSync(targetPath, template, 'utf8');
-  console.log(`✅ [日常开发模式] 轻量看板已生成 (仅 ~69KB): ${targetPath}`);
-  console.log(`💡 用浏览器打开后，点击右上角「连接本地目录」选择 .agents/notes，后续新建/修改笔记切回浏览器即可自动热刷新！`);
+  console.log(`✅ [日常开发模式] 轻量看板已生成: ${targetPath}`);
+  console.log('💡 用浏览器打开后，点击「连接本地目录」选择单仓 .agents/notes 或含多个子仓库的父目录即可自动发现并热刷新！');
   process.exit(0);
 }
 
-// 打包模式（生成内联完整数据的单文件，如 demo.html）
-const notesDir = cleanArgs[0] ? resolve(cleanArgs[0]) : resolve(process.cwd(), '.agents/notes');
+// 打包模式：支持传入单个 .agents/notes、单仓根目录，或包含多个子仓库的父目录
+const inputDir = cleanArgs[0] ? resolve(cleanArgs[0]) : resolve(process.cwd(), '.agents/notes');
 const outputPath = cleanArgs[1] ? resolve(cleanArgs[1]) : resolve(process.cwd(), 'demo.html');
 const projectName = cleanArgs[2] || '工程决策看板';
 
 checkTargetSafety(outputPath);
 
-const LIFECYCLES = ['implemented', 'proposed', 'rejected', 'archived'];
-
-if (!existsSync(notesDir)) {
-  console.error(`❌ Notes directory not found at: ${notesDir}`);
+if (!existsSync(inputDir)) {
+  console.error(`❌ Target directory not found at: ${inputDir}`);
   process.exit(1);
 }
 
@@ -68,27 +100,63 @@ if (!existsSync(notesDir)) {
 function stripFencedBlocks(raw: string): string {
   let inFence = false;
   return raw
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
     .map((l) => {
       if (/^\s{0,3}```/.test(l)) {
         inFence = !inFence;
-        return "";
+        return '';
       }
-      return inFence ? "" : l;
+      return inFence ? '' : l;
     })
-    .join("\n");
+    .join('\n');
 }
 
-function parseNoteContent(raw: string, relPath: string, slugToId: Map<string, string>) {
+function isDirectNotesDir(dir: string): boolean {
+  return LIFECYCLES.some((lc) => existsSync(join(dir, lc)));
+}
+
+function discoverNoteRoots(rootDir: string): DiscoveredNoteRoot[] {
+  if (isDirectNotesDir(rootDir)) {
+    return [{ repoPrefix: '', notesDir: rootDir }];
+  }
+
+  const found: DiscoveredNoteRoot[] = [];
+  const search = (currentDir: string, relPrefix: string, depth: number): void => {
+    const candidate = join(currentDir, '.agents', 'notes');
+    if (existsSync(candidate)) {
+      found.push({ repoPrefix: relPrefix, notesDir: candidate });
+    }
+    if (depth >= MAX_SUBREPO_DEPTH) return;
+
+    for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name.startsWith('.') || SKIP_SUBREPO_DIRS.has(entry.name)) continue;
+      const nextPrefix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      search(join(currentDir, entry.name), nextPrefix, depth + 1);
+    }
+  };
+
+  search(rootDir, '', 0);
+  return found;
+}
+
+function parseNoteContent(
+  raw: string,
+  relPath: string,
+  slugToId: Map<string, string>,
+  meta: { repo: string; id: string; notePath: string },
+): ParsedBoardNote {
   const parseable = stripFencedBlocks(raw);
+  const { repo, id, notePath } = meta;
   const slug = relPath.split('/').pop()!.replace(/\.md$/, '');
   const parts = relPath.split('/');
   const lifecycle = parts[0];
   const cls = parts[1] || 'architecture';
 
   let title = slug;
-  let status = lifecycle;
+  const status = lifecycle;
   let date = '';
 
   const dMatch = /^(\d{4}-\d{2}-\d{2})/.exec(slug);
@@ -97,16 +165,16 @@ function parseNoteContent(raw: string, relPath: string, slugToId: Map<string, st
   const h1Match = /^# Agent Note[^:：]*[:：]\s*(.*)$/m.exec(parseable);
   if (h1Match) title = h1Match[1].trim();
 
-  function extractSection(secNamePattern: string) {
-    const re = new RegExp(`^## (?:${secNamePattern})\\s*\\n+([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm');
+  function extractSection(secNamePattern: string): string {
+    const re = new RegExp(`^## (?:${secNamePattern})(?:[（(][^\\n]*[)）])?\\s*\\n+([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm');
     const m = re.exec(parseable);
     return m ? m[1].trim() : '';
   }
 
   const problem = extractSection('Problem|问题');
-  const decision = extractSection('Decision|Proposal|决策|提案');
-  const alternatives = extractSection('Alternatives considered|曾考虑的替代方案|曾考虑的备选');
-  const consequences = extractSection('Consequences|后果');
+  const decision = extractSection('Decision|Proposal|决策|决定|方案|提案|提议');
+  const alternatives = extractSection('Alternatives considered|曾考虑的替代方案|曾考虑的备选|已考虑的替代方案|备选方案|替代方案|备选|其他做法');
+  const consequences = extractSection('Consequences|后果|影响|结果|结果与代价|影响与验证|后果与边界');
 
   const links: string[] = [];
   for (const m of parseable.matchAll(/\]\(([^)]+\.md)\)/g)) {
@@ -121,23 +189,30 @@ function parseNoteContent(raw: string, relPath: string, slugToId: Map<string, st
       else resolved.push(s);
     }
     const cleanTarget = resolved.join('/');
+    const scopedTarget = repo ? `${repo}::${cleanTarget}` : cleanTarget;
+    const targetSlug = targetHref.split('/').pop()!.replace(/\.md$/, '');
+    const scopedSlug = repo ? `${repo}::slug:${targetSlug}` : targetSlug;
 
     let finalTarget = '';
-    if (slugToId.has(cleanTarget)) {
+    if (slugToId.has(scopedTarget)) {
+      finalTarget = slugToId.get(scopedTarget)!;
+    } else if (slugToId.has(scopedSlug)) {
+      finalTarget = slugToId.get(scopedSlug)!;
+    } else if (!repo && slugToId.has(cleanTarget)) {
       finalTarget = slugToId.get(cleanTarget)!;
-    } else {
-      const targetSlug = targetHref.split('/').pop()!.replace(/\.md$/, '');
-      if (slugToId.has(targetSlug)) {
-        finalTarget = slugToId.get(targetSlug)!;
-      }
+    } else if (!repo && slugToId.has(targetSlug)) {
+      finalTarget = slugToId.get(targetSlug)!;
     }
-    if (finalTarget && finalTarget !== relPath) {
+    if (finalTarget && finalTarget !== id) {
       links.push(finalTarget);
     }
   }
 
   return {
-    id: relPath,
+    id,
+    repo,
+    relPath,
+    notePath,
     slug,
     lifecycle,
     cls,
@@ -153,57 +228,85 @@ function parseNoteContent(raw: string, relPath: string, slugToId: Map<string, st
   };
 }
 
-function walk(dir: string, baseDir: string = dir): any[] {
-  const noteFiles = new Map<string, string>(); // relPath -> fullPath
+function collectAllNotes(rootDir: string): { notes: ParsedBoardNote[]; repos: string[] } {
+  const roots = discoverNoteRoots(rootDir);
+  const multiRepo = roots.length > 1 || (roots.length === 1 && roots[0].repoPrefix !== '');
+  const rootLabel = basename(rootDir) || 'root';
 
-  function scan(currentDir: string) {
-    const items = readdirSync(currentDir, { withFileTypes: true });
-    for (const entry of items) {
-      if (entry.name.startsWith('.')) continue;
-      const fullPath = join(currentDir, entry.name);
+  const rawEntries: Array<{ repo: string; relPath: string; id: string; notePath: string; fullPath: string }> = [];
+  const repoSet = new Set<string>();
 
-      if (entry.isDirectory()) {
-        scan(fullPath);
-      } else if (entry.isFile() && entry.name.endsWith('.md')) {
-        const isZh = entry.name.endsWith('.zh.md');
-        const relPath = relative(baseDir, fullPath).replace(/\\/g, '/');
-        const cleanRel = isZh ? relPath.replace(/\.zh\.md$/, '.md') : relPath;
-        const parts = cleanRel.split('/');
+  for (const rootInfo of roots) {
+    const repoName = multiRepo ? (rootInfo.repoPrefix || rootLabel) : '';
+    if (repoName) repoSet.add(repoName);
+    const noteFiles = new Map<string, string>();
 
-        if (parts.length >= 3 && LIFECYCLES.includes(parts[0])) {
-          if (!noteFiles.has(cleanRel) || isZh) {
-            noteFiles.set(cleanRel, fullPath);
+    const scan = (currentDir: string): void => {
+      for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.')) continue;
+        const fullPath = join(currentDir, entry.name);
+        if (entry.isDirectory()) {
+          scan(fullPath);
+        } else if (entry.isFile() && entry.name.endsWith('.md')) {
+          const isZh = entry.name.endsWith('.zh.md');
+          const relPath = relative(rootInfo.notesDir, fullPath).replace(/\\/g, '/');
+          const cleanRel = isZh ? relPath.replace(/\.zh\.md$/, '.md') : relPath;
+          const parts = cleanRel.split('/');
+          if (parts.length >= 3 && (LIFECYCLES as readonly string[]).includes(parts[0])) {
+            if (!noteFiles.has(cleanRel) || isZh) {
+              noteFiles.set(cleanRel, fullPath);
+            }
           }
         }
       }
+    };
+
+    scan(rootInfo.notesDir);
+    for (const [cleanRel, fullPath] of noteFiles.entries()) {
+      const id = repoName ? `${repoName}::${cleanRel}` : cleanRel;
+      const notePath = rootInfo.repoPrefix
+        ? `${rootInfo.repoPrefix}/.agents/notes/${cleanRel}`
+        : `.agents/notes/${cleanRel}`;
+      rawEntries.push({ repo: repoName, relPath: cleanRel, id, notePath, fullPath });
     }
   }
-
-  scan(dir);
 
   const slugToId = new Map<string, string>();
-  for (const relPath of noteFiles.keys()) {
-    const slug = relPath.split('/').pop()!.replace(/\.md$/, '');
-    slugToId.set(slug, relPath);
-    slugToId.set(relPath, relPath);
-  }
-
-  const results: any[] = [];
-  for (const [relPath, fullPath] of noteFiles.entries()) {
-    try {
-      const raw = readFileSync(fullPath, 'utf8');
-      results.push(parseNoteContent(raw, relPath, slugToId));
-    } catch (err) {
-      console.warn(`⚠️ Error reading ${relPath}:`, err);
+  for (const item of rawEntries) {
+    const slug = item.relPath.split('/').pop()!.replace(/\.md$/, '');
+    if (item.repo) {
+      slugToId.set(`${item.repo}::${item.relPath}`, item.id);
+      slugToId.set(`${item.repo}::slug:${slug}`, item.id);
+    } else {
+      slugToId.set(item.relPath, item.id);
+      slugToId.set(slug, item.id);
     }
   }
 
-  return results;
+  const notes: ParsedBoardNote[] = [];
+  for (const item of rawEntries) {
+    try {
+      const raw = readFileSync(item.fullPath, 'utf8');
+      notes.push(parseNoteContent(raw, item.relPath, slugToId, {
+        repo: item.repo,
+        id: item.id,
+        notePath: item.notePath,
+      }));
+    } catch (err) {
+      console.warn(`⚠️ Error reading ${item.notePath}:`, err);
+    }
+  }
+
+  return { notes, repos: [...repoSet].sort() };
 }
 
-console.log(`🔍 [打包模式] 正在扫描笔记目录: ${notesDir}`);
-const notes = walk(notesDir);
-console.log(`✅ 解析完成，共发现 ${notes.length} 篇有效 Agent Notes。`);
+console.log(`🔍 [打包模式] 正在扫描目录: ${inputDir}`);
+const { notes, repos } = collectAllNotes(inputDir);
+if (repos.length > 0) {
+  console.log(`✅ 发现 ${repos.length} 个仓库 (${repos.join(', ')})，共 ${notes.length} 篇有效 Agent Notes。`);
+} else {
+  console.log(`✅ 解析完成，共发现 ${notes.length} 篇有效 Agent Notes。`);
+}
 
 if (isMetadataOnly) {
   console.log('🔒 [安全脱敏] 启用 --metadata-only 模式，已剥离所有笔记的具体正文和详细论证，仅保留决策元数据与关联拓扑。');
@@ -219,15 +322,12 @@ if (isMetadataOnly) {
 }
 
 let template = readFileSync(templatePath, 'utf8');
-
-// 注入项目名
 template = template.replace('id="brand-project-title">工程决策看板<', () => `id="brand-project-title">${projectName}<`);
 
-// 注入数据
 const jsonSafe = JSON.stringify(notes).replace(/</g, '\\u003c');
 template = template.replace(
   'window.__INLINE_DATA__ = null;',
-  () => `window.__INLINE_DATA__ = ${jsonSafe};`
+  () => `window.__INLINE_DATA__ = ${jsonSafe};`,
 );
 
 writeFileSync(outputPath, template, 'utf8');

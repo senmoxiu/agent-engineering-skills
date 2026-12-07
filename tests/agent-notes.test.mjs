@@ -73,3 +73,71 @@ test('agent-notes end-to-end: tree, format, negative checks, CRLF archive, seal 
     rmSync(host, { recursive: true, force: true });
   }
 });
+
+test('build-board auto-discovers sub-repo .agents/notes, isolates same-slug links, and validates HTML script syntax', () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'agent-notes-multi-'));
+  try {
+    // Sub-repo A: two notes with same-repo link + Chinese section headings
+    const repoADir = join(workspace, 'repo-a/.agents/notes/implemented/architecture');
+    mkdirSync(repoADir, { recursive: true });
+    writeFileSync(
+      join(repoADir, '2026-12-01-core.md'),
+      '# Agent Note: Repo A Core\n\nStatus: implemented\n\n## 问题\nA 背景。\n\n## 决策\nA 决定。\n\n## 备选方案\n- 方案 X：淘汰。\n\n## 后果\nA 后果。\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(repoADir, '2026-12-02-follow.md'),
+      '# Agent Note: Repo A Follow\n\nStatus: implemented\n\n## Problem\nSee [core](2026-12-01-core.md).\n\n## Decision\nFollow A.\n\n## Alternatives considered\nNone.\n\n## Consequences\nLinked inside repo-a.\n',
+      'utf8',
+    );
+
+    // Sub-repo B: intentionally reuses exact same filename `2026-12-01-core.md`
+    const repoBDir = join(workspace, 'packages/repo-b/.agents/notes/implemented/architecture');
+    mkdirSync(repoBDir, { recursive: true });
+    writeFileSync(
+      join(repoBDir, '2026-12-01-core.md'),
+      '# Agent Note: Repo B Core\n\nStatus: implemented\n\n## Problem\nB problem.\n\n## Decision\nB decision.\n\n## Alternatives considered\nNone.\n\n## Consequences\nB consequences.\n',
+      'utf8',
+    );
+
+    // Noise under node_modules must be skipped
+    const noiseDir = join(workspace, 'node_modules/fake-pkg/.agents/notes/implemented/process');
+    mkdirSync(noiseDir, { recursive: true });
+    writeFileSync(
+      join(noiseDir, '2026-12-01-noise.md'),
+      '# Agent Note: Should Ignore\n\nStatus: implemented\n\n## Problem\nNoise.\n\n## Decision\nNoise.\n\n## Alternatives considered\nNone.\n\n## Consequences\nNoise.\n',
+      'utf8',
+    );
+
+    const outHtml = join(workspace, 'multi-board.html');
+    const stdout = runNoteScript('build-board.ts', workspace, ['--bundle', workspace, outHtml, '多仓看板']);
+    assert.match(stdout, /发现 2 个仓库/);
+    assert.match(stdout, /共 3 篇有效 Agent Notes/);
+
+    const html = readFileSync(outHtml, 'utf8');
+    const inlineMatch = /window\.__INLINE_DATA__ = (\[[\s\S]*?\]);/.exec(html);
+    assert.ok(inlineMatch, 'missing embedded __INLINE_DATA__');
+    const data = JSON.parse(inlineMatch[1]);
+
+    assert.equal(data.length, 3);
+    assert.ok(!data.some((n) => n.title === 'Should Ignore'), 'node_modules note must be ignored');
+
+    const aCore = data.find((n) => n.id === 'repo-a::implemented/architecture/2026-12-01-core.md');
+    const aFollow = data.find((n) => n.id === 'repo-a::implemented/architecture/2026-12-02-follow.md');
+    const bCore = data.find((n) => n.id === 'packages/repo-b::implemented/architecture/2026-12-01-core.md');
+    assert.ok(aCore && aFollow && bCore, 'expected namespaced ids for both sub-repos');
+    assert.equal(aCore.repo, 'repo-a');
+    assert.equal(aCore.notePath, 'repo-a/.agents/notes/implemented/architecture/2026-12-01-core.md');
+    assert.equal(aCore.decision, 'A 决定。');
+    assert.equal(aCore.alternatives, '- 方案 X：淘汰。');
+    assert.equal(bCore.repo, 'packages/repo-b');
+    assert.deepEqual(aFollow.outLinks, ['repo-a::implemented/architecture/2026-12-01-core.md']);
+
+    // Verify browser-side <script> in board HTML has valid JS syntax
+    const scriptMatch = /<script>\s*'use strict';([\s\S]*?)<\/script>/.exec(html);
+    assert.ok(scriptMatch, 'missing main board script block');
+    new Function(scriptMatch[1]);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
