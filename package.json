@@ -1,21 +1,31 @@
 {
-  "name": "write-notes-like-deepseek",
-  "version": "0.1.0",
+  "name": "agent-engineering-skills",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "像 DeepSeek 团队一样维护项目：把他们在 DeepSeek Harness 里用的那套方法，装进你的仓库",
+  "description": "面向 AI 编程的通用工程协作多 Skill 套装（Notes、Code Review、PR 规范、棘轮门禁、写作与简化工作流）",
   "scripts": {
-    "verify-agent-note-tree": "npx tsx skills/write-notes-like-deepseek/scripts/verify-agent-note-tree.ts",
-    "verify-agent-note-format": "npx tsx skills/write-notes-like-deepseek/scripts/verify-agent-note-format.ts",
-    "verify-archived": "npx tsx skills/write-notes-like-deepseek/scripts/verify-archived-agent-notes.ts",
-    "verify-notes": "npx tsx skills/write-notes-like-deepseek/scripts/verify-agent-note-tree.ts && npx tsx skills/write-notes-like-deepseek/scripts/verify-agent-note-format.ts && npx tsx skills/write-notes-like-deepseek/scripts/verify-archived-agent-notes.ts",
-    "archive-agent-note": "npx tsx skills/write-notes-like-deepseek/scripts/archive-agent-note.ts",
-    "check-anchors": "npx tsx skills/write-notes-like-deepseek/scripts/check-note-anchors.ts",
-    "init-board": "npx tsx skills/write-notes-like-deepseek/scripts/build-board.ts --init board.html '工程决策看板'",
-    "bundle-board": "npx tsx skills/write-notes-like-deepseek/scripts/build-board.ts --bundle .agents/notes demo.html '工程决策看板'",
-    "build-board": "npx tsx skills/write-notes-like-deepseek/scripts/build-board.ts --init board.html '工程决策看板'",
+    "verify-agent-note-tree": "npx tsx skills/agent-notes/scripts/verify-agent-note-tree.ts",
+    "verify-agent-note-format": "npx tsx skills/agent-notes/scripts/verify-agent-note-format.ts",
+    "verify-archived": "npx tsx skills/agent-notes/scripts/verify-archived-agent-notes.ts",
+    "verify-notes": "npx tsx skills/agent-notes/scripts/verify-agent-note-tree.ts && npx tsx skills/agent-notes/scripts/verify-agent-note-format.ts && npx tsx skills/agent-notes/scripts/verify-archived-agent-notes.ts",
+    "archive-agent-note": "npx tsx skills/agent-notes/scripts/archive-agent-note.ts",
+    "check-anchors": "npx tsx skills/agent-notes/scripts/check-note-anchors.ts",
+    "change-scope": "npx tsx skills/code-review/scripts/change-scope.ts",
+    "verify-pr-description": "npx tsx skills/pr-description/scripts/verify-pr-description.ts",
+    "verify-empty-catch": "npx tsx skills/pre-push-gates/scripts/verify-empty-catch.ts",
+    "verify-no-nested-ternary": "npx tsx skills/pre-push-gates/scripts/verify-no-nested-ternary.ts",
+    "verify-no-unknown-casts": "npx tsx skills/pre-push-gates/scripts/verify-no-unknown-casts.ts",
+    "verify-gates": "npx tsx skills/pre-push-gates/scripts/verify-empty-catch.ts && npx tsx skills/pre-push-gates/scripts/verify-no-nested-ternary.ts && npx tsx skills/pre-push-gates/scripts/verify-no-unknown-casts.ts",
+    "test": "node --test tests/*.test.mjs",
+    "init-board": "npx tsx skills/agent-notes/scripts/build-board.ts --init board.html '工程决策看板'",
+    "bundle-board": "npx tsx skills/agent-notes/scripts/build-board.ts --bundle .agents/notes demo.html '工程决策看板'",
+    "build-board": "npx tsx skills/agent-notes/scripts/build-board.ts --init board.html '工程决策看板'",
     "import-dsh-notes": "npx tsx scripts/import-dsh-notes.ts",
     "export-assets": "bash scripts/export-assets.sh",
     "test-skill-install": "node scripts/test-skill-install.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
   }
 }

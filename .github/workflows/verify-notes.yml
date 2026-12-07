@@ -1,4 +1,4 @@
-name: Verify Agent Notes
+name: Verify Skills & Gates
 
 on:
   push:
@@ -23,17 +23,19 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install devDependencies (typescript for AST gate tests)
+        run: npm ci
+
+      - name: Run full unit & end-to-end test suite
+        run: npm test
+
       - name: Verify note tree, format, and archive seals
         env:
-          # HEAD is a no-op on a clean checkout. Compare against the pre-change
-          # commit: PR base, or the previous tip of the pushed branch.
-          # A new-branch push sends before=0000…; git show fails and the script
-          # skips append-only (seal-vs-disk still runs).
           AGENT_NOTE_ARCHIVE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          npx tsx skills/write-notes-like-deepseek/scripts/verify-agent-note-tree.ts
-          npx tsx skills/write-notes-like-deepseek/scripts/verify-agent-note-format.ts
-          npx tsx skills/write-notes-like-deepseek/scripts/verify-archived-agent-notes.ts
+          npx tsx skills/agent-notes/scripts/verify-agent-note-tree.ts
+          npx tsx skills/agent-notes/scripts/verify-agent-note-format.ts
+          npx tsx skills/agent-notes/scripts/verify-archived-agent-notes.ts
 
   install:
     runs-on: ubuntu-latest
@@ -42,5 +44,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify skill installation and host commands
+      - name: Verify multi-skill installation
         run: npm run test-skill-install

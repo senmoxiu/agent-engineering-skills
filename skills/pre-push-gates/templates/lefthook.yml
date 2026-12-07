@@ -1,0 +1,19 @@
+# 复制到宿主仓库根目录 lefthook.yml 后，运行 `npx lefthook install` 启用。
+# 本地 hook 保持轻量快速；完整矩阵交由 CI 负责。
+
+pre-commit:
+  jobs:
+    - name: whitespace (staged)
+      run: git diff --cached --check
+
+    - name: archived agent notes
+      glob: '.agents/notes/archived/**'
+      run: npx tsx .agents/skills/agent-notes/scripts/verify-archived-agent-notes.ts
+
+pre-push:
+  jobs:
+    - name: ast syntax gates
+      run: |
+        npx tsx .agents/skills/pre-push-gates/scripts/verify-empty-catch.ts
+        npx tsx .agents/skills/pre-push-gates/scripts/verify-no-nested-ternary.ts
+        npx tsx .agents/skills/pre-push-gates/scripts/verify-no-unknown-casts.ts

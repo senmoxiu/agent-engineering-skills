@@ -1,24 +1,24 @@
 ---
-name: write-notes-like-deepseek
-description: Use when a change is non-trivial by DSH standards (behavior, architecture, cross-file contracts, process/tooling, testing strategy, or on-disk/wire/config formats), when choosing between technical alternatives, superseding a decision, or writing a postmortem. Records the why and rejected options in .agents/notes/ with script-enforced gates; skips purely mechanical edits (CRUD, styling, patches, tagging, formatting).
+name: agent-notes
+description: Use when a change is non-trivial (behavior, architecture, cross-file contracts, process/tooling, testing strategy, or on-disk/wire/config formats), when choosing between technical alternatives, superseding a decision, or writing a postmortem. Records the why and rejected options in .agents/notes/ with script-enforced gates; skips purely mechanical edits (CRUD, styling, patches, tagging, formatting).
 ---
 
-# Write Notes Like DeepSeek
+# Agent Notes（工程决策笔记）
 
-> 方法提炼自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的工程实践。聊天里的 Agent 负责拆任务、排计划；本 Skill 只做一件事：为什么这样改、放弃了什么、怎么证明改对了，都留在一处，给下一个改这段代码的人用。
+> 方法提炼自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的工程实践，通用化适配任意代码仓库。聊天里的 Agent 负责拆任务、排计划；本 Skill 只做一件事：为什么这样改、放弃了什么、怎么证明改对了，都留在一处，给下一个改这段代码的人用。
 
 ## 红线：先判要不要写，再谈怎么写
 
 模型有迎合强迫症，动不动就想立 Note。先过这道闸：
 
-**快速返回——以下属于 DSH 定义的"纯机械或局部改动"，严禁立 Note，直接改代码：**
+**快速返回——以下属于“纯机械或局部改动”，严禁立 Note，直接改代码：**
 
 - 纯排版格式化、错别字、无歧义重命名
-- 样式调整（不改行为）
+- 样式调整、局部 UI 展示与交互微调（不改变持久架构或行为边界）
 - 依赖补丁（不改行为）、版本发布打标（RC/Release tag）
 - 常规 CRUD、单模块内看 diff 即懂的显式逻辑修复（无跨文件影响）
 
-**判定对齐 DSH：非平凡改动必须写。** 命中以下任何一项即非平凡——改了**行为**、改了**架构**、改了**跨文件契约**、改了**流程与工具链**、改了**测试策略**、改了**落盘 / 网络 / 配置格式**——或其他维护者日后可能重访的决定。
+**判定标准：非平凡改动必须写。** 命中以下任何一项即非平凡——改了**行为**、改了**架构**、改了**跨文件契约**、改了**流程与工具链**、改了**测试策略**、改了**落盘 / 网络 / 配置格式**——或其他维护者日后可能重访的决定。
 
 **写之前，对照三个方向想清楚这篇笔记守住什么：**
 
@@ -42,7 +42,7 @@ description: Use when a change is non-trivial by DSH standards (behavior, archit
 - **优先就地同步，非必要不新建**：在 DeepSeek 的公开演进历史里，Note 的变更大头是原地修改现有 Note 的事实（路径、类名、默认参数），而不是开新文件。已有归属的改动直接更新那篇！
 - **禁止把一篇 Note 改成另一个决定**：事实（路径、符号、默认值）就地改；决定或理由翻转 → 新开一篇并互链。禁止把 `## Decision` 改写成反面，禁止只靠 git 当旧理由的唯一副本。
 - **写新篇当场审计，不准推迟**：按模块名/关键词搜 proposed + implemented + rejected；每篇命中当场分类：无关 / 部分重叠（互链）/ 完全吸收（删或归档）/ 过时提案（reject 或删）。分类结果和这篇新 Note 一起落盘。
-- **垃圾不进归档**：过时提案转 `Status: rejected — <原因>`（严禁归档）；无防坑价值的被否记录直接物理删除。
+- **垃圾不进归档**：过时提案转 `Status: rejected — <原因>`（严禁归档）；仅描述小型 UI 调整或纯机械变更的 `implemented/` 记录直接物理删除；无防坑价值的 `rejected/` 记录直接物理删除。
 
 > 「决定」不重——个人项目里就是「为什么选 A 没选 B」。选型、取舍、踩过的坑，都值得写下。
 
@@ -146,7 +146,7 @@ Status: <状态>
 - 自由节（package 拓扑、wire 契约、schema 等）放在 `Decision` 与 `Alternatives` 之间，保持可检索的机制名与 `must / may / never` 时序强调。
 - 跨 Note 引用用相对 Markdown 链接 `[topic](../../implemented/architecture/2026-…-….md)`，不要裸数字，以便机械可校验。
 - 宿主若已有此惯例，可在核心入口留一行 `// Note: ... 见 .agents/notes/...`；不是门禁。决定被取代时，这些注释是要同步的代码清单。
-- 文风与去推导痕迹见 `references/prose-checklist.md`；简化机会见 `references/simplification-checklist.md`。
+- 文风与去推导痕迹见 `references/prose-checklist.md`（深度扫描与清理会话推导痕迹可使用同套装的 `trim-cot-leakage`）；简化机会见 `references/simplification-checklist.md`（深度代码瘦身审计可使用 `find-simplifications`）；PR 评审时由 `code-review` 核对 `implemented/` Note 与代码一致性。
 - 写完后过一遍 `references/quality-gate.md` 的语义自检，只向用户报**缺口和写得好的地方**（≤5 行），缺口给具体修法。结构靠脚本，意思靠人点头。
 
 ## 6. 校验与运维命令
@@ -168,13 +168,13 @@ npm run bundle-board               # 打包内嵌全量数据的自包含 demo.h
 
 写完或改完任何笔记后必须运行验证：有 npm script 用 `npm run verify-notes`，没有就用下方 `npx tsx` 命令——不得以「未配置校验入口」为由跳过。
 
-项目级安装到 `.agents/skills/` 时，可直接执行：
+项目级安装到 `.agents/skills/` 时，可直接执行（Node 24+ 亦可将 `npx tsx` 替换为 `node`）：
 
 ```sh
-npx tsx .agents/skills/write-notes-like-deepseek/scripts/verify-agent-note-tree.ts
-npx tsx .agents/skills/write-notes-like-deepseek/scripts/verify-agent-note-format.ts
-npx tsx .agents/skills/write-notes-like-deepseek/scripts/verify-archived-agent-notes.ts
-npx tsx .agents/skills/write-notes-like-deepseek/scripts/build-board.ts --init board.html "项目决策看板"
+npx tsx .agents/skills/agent-notes/scripts/verify-agent-note-tree.ts
+npx tsx .agents/skills/agent-notes/scripts/verify-agent-note-format.ts
+npx tsx .agents/skills/agent-notes/scripts/verify-archived-agent-notes.ts
+npx tsx .agents/skills/agent-notes/scripts/build-board.ts --init board.html "项目决策看板"
 ```
 
 安装到 `.claude/skills/` 或全局目录时，用实际 Skill 路径替换上述前缀。看板打包参数为 `--bundle <notes目录> <输出.html> "名字"`；参数与免疫规则见 `references/verification.md`。

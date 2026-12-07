@@ -1,0 +1,33 @@
+# 复制到宿主仓库 .github/workflows/verify-gates.yml 后启用。
+# 适用于安装了 typescript 的 TypeScript / JavaScript 项目。
+name: Verify Code Gates
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run G.3 ratchet AST syntax gates
+        run: |
+          npx tsx .agents/skills/pre-push-gates/scripts/verify-empty-catch.ts
+          npx tsx .agents/skills/pre-push-gates/scripts/verify-no-nested-ternary.ts
+          npx tsx .agents/skills/pre-push-gates/scripts/verify-no-unknown-casts.ts

@@ -51,8 +51,8 @@ if (!AGENT_NOTE_CLASSES.includes(cls as any)) {
   process.exit(1);
 }
 
-// 1. Read and update content with Archived line
-const raw = readFileSync(targetPath, "utf8");
+// 1. Read and update content with Archived line (normalize BOM/CRLF for cross-platform safety)
+const raw = readFileSync(targetPath, "utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 const lines = raw.split("\n");
 const statusIdx = lines.findIndex((l) => l === "Status: implemented");
 if (statusIdx === -1) {

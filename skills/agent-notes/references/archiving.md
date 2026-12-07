@@ -30,23 +30,28 @@
 - **易复踩的被否决方案（Alternatives considered）**：记录了极具诱惑力但在实践中已被证明会导致死锁/崩溃的错误路线。
 
 ### 1.2 归档标准（移入 `archived/`）
-仅对 `implemented/` 中满足以下条件的记录执行归档：
+仅对 `implemented/` 中满足以下条件的记录执行归档（**注意：符合 §1.3 直接删除标准的记录不进归档**）：
 - **被新架构完全取代但仍有独立杠杆**：后续 Note 已吸收核心逻辑，旧篇还留着否定性保证 / 所有权边界 / 重新引入条件——归档，互链写在新笔记。能删则删，见 `references/when-to-write.md` §4。
-- **一次性设计与窄细节**：一次性 UI 边距调整、已废弃平台的狭窄单点适配器、已彻底闭环的简单 bug 修补。
+- **已完成且仍有历史决策价值**：实质性决策已完全落地、其理由不太可能再指导未来工作，但仍有必要作为历史快照保留。
 
-### 1.3 垃圾清理规则（不进归档树）
+### 1.3 直接删除与垃圾清理规则（不进归档树）
+- **小型 UI 与纯机械变更的 `implemented/` 直接删除**：仅描述小型 UI 调整或纯机械重构（如函数搬迁、无行为变化的 import 调整）的记录直接物理删除，并修复或移除所有入站链接（局部 bug 修复、性能变更、新能力或实质行为决策**不**因规模小就符合删除条件）。
 - **`proposed/` 绝不归档**：前提消失（如依赖升级自带该能力）或不再推进的提案，直接转为 `Status: rejected — <一句话原因>`；已在其他方案中吸收的直接关闭。
 - **无价值 `rejected/` 物理删除**：若被否决方案所依赖的旧技术/API 已被彻底移除，未来 Agent 绝无可能再提出该错误路线，直接将文件物理删除，不留冗余。
 
 ### 1.4 校准示例（立标用；词数证明篇幅不是标准）
 
-移植自 DeepSeek Harness 的归档 skill。判断时对标示例的**理由结构**，别对标词数。
+移植自 DeepSeek Harness 的归档规范。判断时对标示例的**理由结构**，别对标词数。
 
-**该归档的 implemented（决定已完成、理由 unlikely 再指导未来工作）：**
+**该直接删除的 implemented（小 UI / 纯机械变更，不进归档）：**
 
 - 折叠侧边栏控制栏（~530 词）——已闭环的次要 UI 行为；
-- 某 CLI 参数适配器（~1,500 词）——实现细节很重，但对未来设计几乎没有杠杆；
-- 文档生成管线（~920 词）——机器已完成使命，现行生成器本身就是权威。
+- 模块所有权纯搬迁（~400 词）——已完成的函数迁移与 import 改线，行为未变化。
+
+**该归档的 implemented（实质历史决策已完成、未来指导价值低）：**
+
+- 某 CLI 参数适配器（~1,500 词）——历史实现方案很重，但已被取代且对未来设计几乎没有杠杆；
+- 旧版文档生成管线（~920 词）——机器已完成使命，现行生成器本身就是权威。
 
 **该保留的 implemented（理由仍 owning 或 constraining 什么）：**
 
@@ -69,7 +74,7 @@
 推荐直接用 CLI（物理移动 + 封印 + 入站死链报告一次完成，**不依赖 git**）：
 
 ```bash
-npx tsx .agents/skills/write-notes-like-deepseek/scripts/archive-agent-note.ts \
+npx tsx .agents/skills/agent-notes/scripts/archive-agent-note.ts \
   .agents/notes/implemented/<class>/<filename>.md \
   [--superseded-by .agents/notes/implemented/<class>/<新笔记>.md]
 ```
@@ -94,7 +99,7 @@ CLI 依次完成：
 除头部 `Archived:` 一行外，**禁止修改归档正文的任何其他字符**。
 
 > 历史包袱补齐：若 `archived/` 已有笔记但还没有 manifest（例如从 DSH 导入的语料），运行
-> `npx tsx .agents/skills/write-notes-like-deepseek/scripts/verify-archived-agent-notes.ts --write` 一次性补封印——它会先校验既有封印未被改动，再追加缺失条目，绝不重写历史。
+> `npx tsx .agents/skills/agent-notes/scripts/verify-archived-agent-notes.ts --write` 一次性补封印——它会先校验既有封印未被改动，再追加缺失条目，绝不重写历史。
 
 ---
 
@@ -106,4 +111,4 @@ CLI 依次完成：
 - **免除日常扫描**：`verify-agent-note-tree` 和 `verify-agent-note-format` 默认跳过 `archived/` 目录，归档文件的出站链接失效不会阻塞日常构建。
 - **不可作为当前行为依据**：代码冲突或架构评审时，以 `implemented/` 为准，`archived/` 仅作为历史考据参考；取代关系以新笔记互链和入站改写为准。
 
-上述命令从宿主项目根目录执行；若 Skill 安装在其他位置，请替换 `.agents/skills/write-notes-like-deepseek` 为实际路径。
+上述命令从宿主项目根目录执行；若 Skill 安装在其他位置，请替换 `.agents/skills/agent-notes` 为实际路径。
