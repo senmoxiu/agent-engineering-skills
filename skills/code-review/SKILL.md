@@ -18,8 +18,9 @@ description: Use when reviewing a pull request, branch diff, or local change set
    > 路径位于本 Skill 的 `scripts/`（Node 24+ 亦可用 `node` 直接运行）；根据实际安装目录调整前缀，始终在**宿主仓库根目录**执行。
 2. **映射并先读权威规范**：根据 `change-scope` 输出的路径，先打开对应规则文档，再看 diff：
    - 宿主仓库的 `AGENTS.md` / `CLAUDE.md` / `CONTRIBUTING.md` 及改动目录下的子级 `AGENTS.md` / `README.md`；
-   - 本 Skill 附带的 [`references/core-guidelines.md`](references/core-guidelines.md)（带编号的核心编码准则 `G.1`~`G.8`、`F.1`、`B.1`~`B.2`、`P.1` — 评审时直接引用编号，如「违反 G.4」）；
+   - 本 Skill 附带的 [`references/core-guidelines.md`](references/core-guidelines.md)（带编号的核心编码准则 `G.1`~`G.9`、`F.1`、`B.1`~`B.2`、`P.1` — 评审时直接引用编号，如「违反 G.4」）；
    - 本 Skill 附带的 [`references/defensive-patterns.md`](references/defensive-patterns.md)（5 条防御性习惯与异步/接口/状态/前端审查点）；
+   - 若改动跨端请求、响应、事件或持久化语义，按[跨端契约审查](references/cross-boundary-contracts.md)核对实际输入和回读结果。
    - 若仓库启用了 `.agents/notes/`：查阅与改动模块相关的活跃 Agent Notes（`implemented/` 与 `rejected/`）。**注意**：与现有 Agent Note 的分歧应作为设计讨论提出，而非机械一票否决；`archived/` 仅作历史考据，不作为现行权威。
    - 若同套装安装了 `trim-cot-leakage` / `find-simplifications` / `pr-description` / `pre-push-gates`：涉及对应文本去泄露、简化评估、PR 描述或门禁时联动查阅。
 3. **带上下文读 Diff**：阅读 diff 及足够多的周边源码，追踪接口双端调用方与被调用方，绝不孤立看单行变更。
@@ -44,7 +45,7 @@ description: Use when reviewing a pull request, branch diff, or local change set
 按改动面选择相关维度逐项深挖：
 
 - **意图与接口双端契约**：同时追踪每一处改动接口的生产方与全部消费方，确认实现与 PR 目标及对应 Agent Note 一致，重点核查错误返回、取消（`AbortSignal`）、所有权与释放路径。
-- **错误处理与状态保证**：
+- **错误处理与状态保证**：遇到真实故障或 CI 偶发失败且已安装 `diagnose-failures` 时，按需使用其诊断方法。
   - 区分可预期的业务/边界失败与不可预期的程序缺陷；拒绝解析错误文本做分支路由。
   - 核查「捕获后继续执行（catch-and-continue）」：只有受影响状态的所有者证明后续前置条件仍成立时才允许继续；单纯打日志不是恢复。
   - 核查空 `catch`：必须命名丢弃的错误、说明为何安全、且 `try` 块只包一条语句。
@@ -79,5 +80,5 @@ description: Use when reviewing a pull request, branch diff, or local change set
 
 按需加载：
 
-- `references/core-guidelines.md` — 通用核心编码准则（`G.1`~`G.8`、`F.1`、`B.1`~`B.2`、`P.1`）
+- `references/core-guidelines.md` — 通用核心编码准则（`G.1`~`G.9`、`F.1`、`B.1`~`B.2`、`P.1`）
 - `references/defensive-patterns.md` — 5 条防御性习惯与异步/接口/状态/前端高频缺陷审查手册

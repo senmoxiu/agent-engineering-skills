@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ delete env.AGENT_NOTE_ARCHIVE_BASE_REF;
 const EXPECTED_SKILLS = [
   'agent-notes',
   'code-review',
+  'diagnose-failures',
   'pr-description',
   'pre-push-gates',
   'find-simplifications',
@@ -31,7 +32,7 @@ try {
   for (const mode of ['symlink', 'copy']) {
     const host = join(scratch, mode);
     mkdirSync(host);
-    const output = run(host, [
+    run(host, [
       'skills@1.7.1',
       'add',
       repo,
@@ -42,11 +43,16 @@ try {
       ...(mode === 'copy' ? ['--copy'] : []),
     ]);
 
-    for (const skill of EXPECTED_SKILLS) {
-      assert.match(output, new RegExp(skill));
-      for (const base of ['.agents/skills', '.claude/skills']) {
+    for (const base of ['.agents/skills', '.claude/skills']) {
+      assert.deepEqual(readdirSync(join(host, base)).sort(), [...EXPECTED_SKILLS].sort());
+      for (const skill of EXPECTED_SKILLS) {
         const installed = join(host, base, skill);
         assert.ok(existsSync(join(installed, 'SKILL.md')), `missing installed ${base}/${skill}/SKILL.md`);
+        if (skill === 'diagnose-failures') {
+          for (const ref of ['recovery.md', 'ci-reliability.md']) {
+            assert.ok(existsSync(join(installed, 'references', ref)), `missing installed ${base}/${skill}/references/${ref}`);
+          }
+        }
         assert.equal(
           readFileSync(join(installed, 'SKILL.md'), 'utf8'),
           readFileSync(join(repo, 'skills', skill, 'SKILL.md'), 'utf8'),

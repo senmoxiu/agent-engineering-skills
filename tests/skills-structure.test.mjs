@@ -28,7 +28,7 @@ test('all skills have valid frontmatter matching directory name and no broken lo
     .map((d) => d.name)
     .sort();
 
-  assert.ok(dirs.length >= 6, `expected at least 6 skills, got ${dirs.join(', ')}`);
+  assert.ok(dirs.length >= 7, `expected at least 7 skills, got ${dirs.join(', ')}`);
 
   for (const name of dirs) {
     assert.ok(!name.startsWith('dsh-'), `skill name must be generic without dsh- prefix: ${name}`);
