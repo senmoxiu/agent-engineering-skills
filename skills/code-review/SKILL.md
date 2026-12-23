@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Use when reviewing a pull request, branch diff, or local change set. Runs change-scope first to establish exact changed paths, loads owning repository rules and core/defensive guidelines before reading the diff, and checks correctness, necessity, lifecycle, contracts, tests, docs, and Agent Notes without nitpicking style already gated by tooling.
+description: "评审 PR、分支差异或本地代码变更。先用 change-scope 确定范围，再核查真实调用方、接口契约、并发、错误处理及验证依据。"
 ---
 
 # Code Review（结构化代码评审）
@@ -32,7 +32,7 @@ description: Use when reviewing a pull request, branch diff, or local change set
 命中以下任一项且缺乏充分证据时，应标为 Blocker：
 
 1. **新增文本经过语义评审**：对本次新增或修改的 Markdown 文档、JSDoc、代码注释、提示词、诊断信息与用户可见文案做语义审查。核查必备契约是否完整、描述是否与实现一致、是否混入会话推导痕迹（CoT 泄露）；自动化门禁无法替代语义审查。
-2. **文档与代码同批同步**：配置项、默认值、错误码、网络/落盘字段、事件和公开行为的变更，必须在同一 diff 中更新对应 README 与 JSDoc。注释只写代码表达不了的非显而易见契约；将复述控制流、测试走读、评审历史和重复原理标记为删除或改为链接。
+2. **文档与代码同批同步**：配置项、默认值、错误码、网络/落盘字段、事件和公开行为变更时，同批更新权威说明，以及受影响的 README、JSDoc 和示例。核实操作示例的前提、运行结果和验证范围；不能把静态检查说成实际运行。调用处保留必要契约，长篇原理链接到维护它的文档。
 3. **核心类型与公开接口契约匹配**：公开 API、跨模块契约或持久化格式的变更，必须同步更新所有受影响的消费方、类型声明与迁移/升级说明。
 4. **资源所有权与释放闭环**：检查所有注册、订阅、定时器、子进程、文件句柄与锁：是否存在隐蔽单例状态、未配对撤销的副作用、或在消费方尚未退出前就提前释放了依赖资源。
 5. **实跑验证证据齐备**：核实作者已针对改动面执行相称的本地或 CI 验证（明确区分「已实跑验证」与「仅静态检查」），并重点审查自动化测试未覆盖的语义缺口。

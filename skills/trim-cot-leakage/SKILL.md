@@ -1,6 +1,6 @@
 ---
 name: trim-cot-leakage
-description: Use when auditing or cleaning prose in comments, JSDoc, READMEs, docs, or Agent Notes that leaks authoring-session reasoning transcripts — dead draft citations like (decision 7) or §4.2, change narration ("used to", "no longer", "this PR adds"), review choreography ("rejected in review"), reviewer-addressed defenses ("this cast is safe because..."), control-flow narration, or vague planning hedges.
+description: "撰写或审校工程文档、README、JSDoc 和代码注释。清理草稿编号、评审对话与变更流水，保留或补齐契约，核对操作示例和事实归属。"
 ---
 
 # Trim CoT Leakage（清理会话推导痕迹）
@@ -11,7 +11,22 @@ description: Use when auditing or cleaning prose in comments, JSDoc, READMEs, do
 
 ---
 
-## 一、唯一判断测试（The One Test）
+## 按读者要做的事安排内容
+
+撰写或审校工程文档时先定位读者要完成的操作。只写新内容时用本节核对交付物；清理已有文本时，再按下文的审计流程处理指定范围。
+
+| 位置 | 留在这里 | 交给别处 |
+|---|---|---|
+| README、快速开始 | 谁能用、必要前提、最短成功路径和可观察结果 | 全部选项放到参考页；复杂任务链接到指南 |
+| 操作或迁移指南 | 从什么状态开始、步骤顺序、风险、成功标志与失败后的恢复办法 | 历史论证留给决策记录 |
+| API、参数说明和公共注释 | 返回值区别、错误、取消、副作用、资源归属，以及调用前必须知道的限制 | 完整示例与原理放到一处维护，其他位置链接 |
+| 实现注释 | 省略后会导致误改的原因、顺序或不变量 | 不复述控制流，不把评审讨论留在代码中 |
+
+**长注释按用途拆，不按行数删。** 例如锁的获取顺序和违反后的死锁风险留在代码旁；多个模块共用的锁设计放到模块说明，舍弃另一方案的理由留在决策记录。已有依据足以证明关键契约但文字缺失时，在授权范围内补齐；没有证据时指出缺口，不编造保证。
+
+**核对可执行示例。** 按读者的目录、版本和前提逐字检查命令或配置，在授权的安全环境中运行并对照实际输出。对写入、发布、付费或真实数据操作，不为验证示例越权执行。只做了语法检查、缺少环境或依赖时，交付中标明未验证的步骤和应观察的结果。
+
+## 一、判断会话痕迹（The One Test）
 
 对每段可疑文字只问一句话：
 

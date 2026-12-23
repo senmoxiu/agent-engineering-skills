@@ -1,6 +1,6 @@
 ---
 name: agent-notes
-description: Use when a change is non-trivial (behavior, architecture, cross-file contracts, process/tooling, testing strategy, or on-disk/wire/config formats), when choosing between technical alternatives, superseding a decision, or writing a postmortem. Records the why and rejected options in .agents/notes/ with script-enforced gates; skips purely mechanical edits (CRUD, styling, patches, tagging, formatting).
+description: "记录和查找工程决策、备选方案及验证依据。用于非平凡行为、架构、跨模块契约变更和复盘；普通机械改动不写笔记。"
 ---
 
 # Agent Notes（工程决策笔记）
@@ -39,7 +39,7 @@ description: Use when a change is non-trivial (behavior, architecture, cross-fil
 | "改动很小，犯不着" | 规模小 ≠ 不用记；一个重试参数曾引发全网故障 |
 | "不确定要不要写" | 对照上面的非平凡清单：命中就写，不命中就不写。别拿这句话当挡箭牌 |
 
-- **优先就地同步，非必要不新建**：在 DeepSeek 的公开演进历史里，Note 的变更大头是原地修改现有 Note 的事实（路径、类名、默认参数），而不是开新文件。已有归属的改动直接更新那篇！
+- **一个事实只维护一处**：先找现有决定并原地同步。Note 记录约束、取舍和否决理由；当前参数表、操作步骤和接口细节链接到对应的参考页或源码，不复制一套。若参数值本身就是决策条件，保留当时的值和适用版本，区分它与当前默认值。
 - **禁止把一篇 Note 改成另一个决定**：事实（路径、符号、默认值）就地改；决定或理由翻转 → 新开一篇并互链。禁止把 `## Decision` 改写成反面，禁止只靠 git 当旧理由的唯一副本。
 - **写新篇当场审计，不准推迟**：按模块名/关键词搜 proposed + implemented + rejected；每篇命中当场分类：无关 / 部分重叠（互链）/ 完全吸收（删或归档）/ 过时提案（reject 或删）。分类结果和这篇新 Note 一起落盘。
 - **垃圾不进归档**：过时提案转 `Status: rejected — <原因>`（严禁归档）；仅描述小型 UI 调整或纯机械变更的 `implemented/` 记录直接物理删除；无防坑价值的 `rejected/` 记录直接物理删除。

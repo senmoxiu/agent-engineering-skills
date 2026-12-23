@@ -1,6 +1,6 @@
 ---
 name: diagnose-failures
-description: Use to diagnose a reported failure, unexpected result, intermittent CI failure, or a test that only fails under specific conditions. Trace the first divergence and establish what actually changed before recommending recovery or fixing within scope.
+description: "排查程序报错、结果异常、偶发失败或仅 CI 失败。追踪首个偏差，核实副作用、恢复条件与测试隔离。"
 ---
 
 # 故障诊断

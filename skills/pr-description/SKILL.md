@@ -1,6 +1,6 @@
 ---
 name: pr-description
-description: Use when creating or updating a pull request description. Structures the PR into Motivation, Changes (interfaces, observable behavior, and module responsibilities/dependency edges derived from git diff), Testing (scenario matrix plus verifiable Proof), and an optional AI Usage section (AI-DECLARATION v0.1.2) when needed.
+description: "仅在起草、更新或校验 GitHub PR 正文时使用。核对变更、迁移与验证证据。"
 ---
 
 # PR Description（结构化 PR 描述）
@@ -43,7 +43,7 @@ PR 描述固定包含三个必选二级标题（按此顺序），以及一个�
 
 若涉及以下特殊变更，在 `## Changes` 下用加粗标签顺手披露（不另开标题）：
 - **Existing test behavior**：修改了既有测试所描述的行为时，说明为何行为需要改变。
-- **Breaking / Migration**：破坏性变更说明受影响调用方与迁移方式。
+- **Breaking / Migration**：仅在发布后现有使用者需要调整时填写。指出谁会受影响、原行为与新行为，按顺序列出要改的键、文件、命令或调用，再给出确认迁移成功的可观察结果。若已有迁移指南，在这里说明影响并链接到对应段落。无法自动迁移或需要先备份的条件放在操作前。内部调用方已随同修改且无外部影响时省略。
 - **Visual / UI evidence**：前端可见交互改动附截图或录屏说明（或说明为何无需附）。
 
 ---

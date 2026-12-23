@@ -1,6 +1,6 @@
 ---
 name: find-simplifications
-description: Use when auditing a codebase, module, or branch for evidence-backed simplifications — removing dead or unread code, speculative abstractions, duplicated state, shadowed config pass-throughs, or hand-rolled utilities replaceable by maintained dependencies for a net reduction. Distinguishes read-only surveys from authorized implementation.
+description: "审计可删代码、重复状态、无效配置、过度抽象和维护成本。先核实生产调用方与反例，区分只读建议和获准实施的精简。"
 ---
 
 # Find Simplifications（代码删减与简化审计）

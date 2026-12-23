@@ -1,6 +1,6 @@
 ---
 name: pre-push-gates
-description: Use before pushing, force-pushing, or claiming checks pass, and when adding mechanical code gates (Core Guideline G.3) or handling errors/empty catches. Selects the smallest relevant verification set from change-scope, enforces safe history rewrites, and ships ratchet-based TypeScript/JavaScript AST gates (empty catch, nested ternary, unknown casts).
+description: "推送或声明检查通过前选择与改动匹配的最小验证集；维护 TS/JS 空 catch、嵌套三元和 unknown 强转门禁，核查历史改写条件。"
 ---
 
 # Pre-Push Gates（推前精准验证与 G.3 棘轮门禁）

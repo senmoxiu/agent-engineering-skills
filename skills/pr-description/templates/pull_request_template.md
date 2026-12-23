@@ -9,6 +9,7 @@
 - **Interface changes**: None
 - **Behavior changes**: <!-- 简述用户/调用方/开发者可观察到的结果变化 -->
 - **Module responsibilities and dependencies**: None
+<!-- 仅涉及外部破坏性变更时添加 **Breaking / Migration**：影响对象、前后差异、迁移步骤或指南链接、成功标志。 -->
 
 ## Testing
 

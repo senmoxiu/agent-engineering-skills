@@ -13,12 +13,16 @@ delete env.AGENT_NOTE_ARCHIVE_BASE_REF;
 
 const EXPECTED_SKILLS = [
   'agent-notes',
+  'change-summary',
   'code-review',
   'diagnose-failures',
   'pr-description',
   'pre-push-gates',
   'find-simplifications',
+  'frontend-quality',
+  'public-content-check',
   'trim-cot-leakage',
+  'visual-design',
 ];
 
 function run(cwd, args, success = true) {
@@ -29,6 +33,16 @@ function run(cwd, args, success = true) {
 }
 
 try {
+  for (const name of ['frontend-quality', 'visual-design', 'change-summary', 'public-content-check']) {
+    const host = join(scratch, name);
+    mkdirSync(host);
+    run(host, ['skills@1.7.1', 'add', repo, '--skill', name, '--agent', 'codex', '-y']);
+    const root = join(host, '.agents/skills');
+    assert.deepEqual(readdirSync(root), [name]);
+    assert.ok(existsSync(join(root, name, 'SKILL.md')));
+    console.log(`ok: selective installation of ${name}`);
+  }
+
   for (const mode of ['symlink', 'copy']) {
     const host = join(scratch, mode);
     mkdirSync(host);
@@ -48,10 +62,9 @@ try {
       for (const skill of EXPECTED_SKILLS) {
         const installed = join(host, base, skill);
         assert.ok(existsSync(join(installed, 'SKILL.md')), `missing installed ${base}/${skill}/SKILL.md`);
-        if (skill === 'diagnose-failures') {
-          for (const ref of ['recovery.md', 'ci-reliability.md']) {
-            assert.ok(existsSync(join(installed, 'references', ref)), `missing installed ${base}/${skill}/references/${ref}`);
-          }
+        const refs = join(repo, 'skills', skill, 'references');
+        if (existsSync(refs)) {
+          assert.deepEqual(readdirSync(join(installed, 'references')).sort(), readdirSync(refs).sort());
         }
         assert.equal(
           readFileSync(join(installed, 'SKILL.md'), 'utf8'),
