@@ -135,7 +135,7 @@ npm test
 npm run test-skill-install
 ```
 
-维护本套装时可查阅[上游参考与适配取舍](UPSTREAM.md)。
+[上游检查](https://github.com/senmoxiu/agent-engineering-skills/actions/workflows/upstream-watch.yml) 每周比较 DSH 规则和六张 UI 数据表，有相关变化时更新跟踪 Issue。采纳前请查阅[上游参考与适配取舍](UPSTREAM.md)。
 
 ## 致谢与许可证
 
