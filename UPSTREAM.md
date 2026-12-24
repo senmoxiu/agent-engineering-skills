@@ -4,6 +4,7 @@
 
 | 本地入口 | 上游 .agents/skills 下的参考项 | 适配取舍 |
 |---|---|---|
+| [agent-experience](skills/agent-experience/SKILL.md) | agent-experience、[Agent Experience 的工具设计准则](https://github.com/deepseek-ai/deepseek-harness/blob/e018ed8b99eca2bef24dcd5299146e4e9ab002c4/packages/preset/agent-preset/skills/dsh-doc/references/tool-design.md) | 提炼触发边界、渐进加载和工具返回规则；维护时同时跟踪入口与实际规范文件 |
 | agent-notes | dsh-archive-agent-notes | 保留决策生命周期与归档约束；本地看板另见 [Agent Notes 底座](https://github.com/czm15053/write-notes-like-deepseek/tree/72573a5b1) |
 | code-review | dsh-code-review、docs/core-guidelines（仓库根目录） | 关注实际调用方和变更范围，不要求特定客户端或框架 |
 | diagnose-failures | dsh-error-handling、dsh-ci-test-reliability | 按失败后状态和测试环境分流，不依赖 DSH 错误类 |
@@ -14,25 +15,42 @@
 | frontend-quality | dsh-client-ui-ux、dsh-responsive-ui | 从交互方案阶段介入，按数据操作、布局输入、异步反馈分流；不引入特定框架或视觉风格 |
 | public-content-check | dsh-public-content-check | 公开前按实际分发面审查，不要求内部 PR 填写无关声明 |
 
-## 另外维护的入口
+## UI 资料：只提炼判据
 
-- `visual-design`：参考 [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) 的可读性、色彩和设计变量方法，独立编写为产品视觉决策指南。不打包素材、检索脚本或设计数据库，不随 DSH 客户端规范同步。
-- `change-summary`：面向接手任务的人，按需说明影响、验收或升级。PR 模板、声明与校验器继续由 `pr-description` 管理。
+[UI UX Pro Max 8b5fb8c](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/tree/8b5fb8cac306bca82d2842e99231f3ff561955ef/src/ui-ux-pro-max/data) 是以下六张表的参考基线。只采纳通用方法，表的行数、阈值和素材不构成本地契约。CSV 留在上游，运行 Skill 时无需下载或检索。
+
+| 上游文件（相对 data/） | 本地归属 | 核对时关注 |
+|---|---|---|
+| charts.csv | [图表选择](skills/visual-design/references/chart-selection.md) | 问题、适用条件和误读风险；不照搬固定数据量阈值 |
+| colors.csv | [配色与主题](skills/visual-design/references/color-principles.md) | 前景与表面、焦点与状态的关系；对比度以适用标准为准，不维护行业色板 |
+| typography.csv、styles.csv | [构图与排版](skills/visual-design/references/visual-hierarchy.md) | 阅读任务、密度、字体适用性；不分发字体和风格目录 |
+| ux-guidelines.csv、app-interface.csv | [无障碍](skills/frontend-quality/references/accessibility.md) | 语义、焦点、手势替代和动效；平台属性留给宿主 |
 
 ## 跟进上游
 
-例如检查响应式规范。先记录当前基线和待比较的提交，再核对实际差异；若规则指向其他参考文件，也要查对应路径。只更新已核对项目的基线，不把单项核对写成全套同步。
+上游检查由维护者或受托的 Agent 手动发起。仓库 CI 验证本仓变更，不定时检查上游，也不会自动更新已安装副本。
+
+1. **固定两端。** 使用上面对应来源的基线，先取得候选提交。DSH 追踪 `master`，UI UX Pro Max 追踪 `main`。分支更新只表示有候选，不代表某个 Skill 变了。
+2. **按路径看差异。** 在对应的上游 Git 克隆中，先确认两端提交都可用，再执行下面的只读命令。DSH 不仅查 Skill 入口，还查它实际引用的规范和脚本；新增或改名先看目录列表。UI 表格用 CSV 解析器按列名读取两版，按问题和适用场景配对，区分重排与语义变化；不要依赖行号或假定编号跨版本稳定。
+3. **记录裁决。** 写明上游路径、旧版与候选提交、行为差异、采纳或暂缓的依据，以及本地对应文件。仅部分核对时在对应表格行标出单项版本；其余项沿用原基线。只有全部相关项核对完才更新来源总基线。无法访问、路径消失和证据不足都不等于“无变化”。
+4. **验证后再分发。** 用命中与不命中的任务核对入口。变动参考文件时验证链接和单装可用性。观察上游不自动覆盖本地规则、提交、推送或更新业务项目。
+
+候选版本查询（需要 GitHub CLI）：
 
 ```sh
-gh api 'repos/deepseek-ai/deepseek-harness/commits?path=.agents/skills/dsh-responsive-ui&per_page=5' --jq '.[] | [.sha, .commit.message] | @tsv'
+gh api repos/deepseek-ai/deepseek-harness/commits/master --jq .sha
+gh api repos/nextlevelbuilder/ui-ux-pro-max-skill/commits/main --jq .sha
 ```
 
-## 新增能力前先判断入口
+在对应上游仓库内将 `BASE`、`TARGET` 替换为上面两端的提交。没有本地克隆时也可用 GitHub 的固定版本文件页逐项核对。
 
-参考 [Agent Experience 的工具设计准则](https://github.com/deepseek-ai/deepseek-harness/blob/e018ed8b99eca2bef24dcd5299146e4e9ab002c4/packages/preset/agent-preset/skills/dsh-doc/references/tool-design.md)：
+```sh
+# DSH：先看改动路径，再按实际影响缩小到入口、引用和脚本
+git diff --name-status BASE TARGET -- .agents/skills docs/core-guidelines docs/defensive-patterns scripts packages/preset/agent-preset/skills/dsh-doc/references/tool-design.md
+git diff BASE TARGET -- .agents/skills/dsh-responsive-ui .agents/skills/dsh-client-ui-ux
 
-- 在描述里写清用户什么时候需要它，避免为了查一个设计问题先加载整套代码审查。独立触发、允许单装的任务用独立入口；同一任务下的不同情况才拆成参考文件。
-- 风险、授权和必要验证要在操作前可见。细节放到有明确触发条件和路径的参考文件里。单装时不要暗中依赖另一个未安装的 Skill。
-- 用真实任务比较入口是否选对、有无遗漏和重复读取。能拿到用量时比较首轮和完成任务的总输入；文件大小不能代替 Token 测量。
+# UI UX Pro Max：按上表选择需要解析的 CSV
+git diff --name-status BASE TARGET -- src/ui-ux-pro-max/data
+```
 
-维护方式参考 [Max-Null/dsh-skills 的来源标记](https://github.com/Max-Null/dsh-skills) 和 [按变更选择证据的工程实践](https://github.com/czm15053/dsh-development-practices)。
+维护方法参考 [Max-Null 的来源标记](https://github.com/Max-Null/dsh-skills) 和[按变更选择证据的工程实践](https://github.com/czm15053/dsh-development-practices)。本地另有 `change-summary` 负责交接说明，未对应 DSH 的专用 Skill。

@@ -12,6 +12,7 @@ delete env.AGENT_NOTE_ROOT;
 delete env.AGENT_NOTE_ARCHIVE_BASE_REF;
 
 const EXPECTED_SKILLS = [
+  'agent-experience',
   'agent-notes',
   'change-summary',
   'code-review',
@@ -33,7 +34,7 @@ function run(cwd, args, success = true) {
 }
 
 try {
-  for (const name of ['frontend-quality', 'visual-design', 'change-summary', 'public-content-check']) {
+  for (const name of ['agent-experience', 'frontend-quality', 'visual-design', 'change-summary', 'public-content-check']) {
     const host = join(scratch, name);
     mkdirSync(host);
     run(host, ['skills@1.7.1', 'add', repo, '--skill', name, '--agent', 'codex', '-y']);

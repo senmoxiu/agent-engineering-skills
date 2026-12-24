@@ -6,10 +6,11 @@
 
 ---
 
-## 一、套装一览（11 个 Skill）
+## 一、套装一览（12 个 Skill）
 
 | Skill | 核心定位 | 内置脚本 / 模板 | 外部依赖 |
 |---|---|---|---|
+| **[`agent-experience`](skills/agent-experience/SKILL.md)** | 设计或精简 Skill、MCP 工具和 Agent 工作流，检查触发边界与上下文成本。仅维护此类能力时选用 | 单文件 | 无 |
 | **[`agent-notes`](skills/agent-notes/SKILL.md)** | 工程决策笔记闭环：`proposed / implemented / rejected / archived × 6 分类`、原地事实同步、SHA-256 归档封印与单文件决策看板 | `verify-agent-note-tree.ts`<br>`verify-agent-note-format.ts`<br>`verify-archived-agent-notes.ts`<br>`archive-agent-note.ts`<br>`check-note-anchors.ts`<br>`build-board.ts` + 看板模板 | 零依赖 |
 | **[`code-review`](skills/code-review/SKILL.md)** | 结构化代码评审：强制「先跑 `change-scope` 定改动面 → 先读规则 → 再审 diff」，附通用化**核心编码准则（`G.1`~`G.9` / `F.1` / `B.1`~`B.2` / `P.1`）**与**防御性模式**速查库 | `change-scope.ts` | 零依赖 |
 | **[`diagnose-failures`](skills/diagnose-failures/SKILL.md)** | 从失败样本定位首个偏差，区分部分生效与结果未知；按需诊断并行、时间与环境导致的 CI 偶发失败 | 失败恢复与测试可靠性指南 | 无 |
@@ -17,8 +18,8 @@
 | **[`pre-push-gates`](skills/pre-push-gates/SKILL.md)** | 推前精准验证与 **G.3 棘轮式 AST 门禁**：按改动面选最小验证集、安全 `--force-with-lease`、以及用 AST 指纹锁死存量旧债（只减不增）的 3 个 TS/JS 代码门禁 | `baseline-inventory.ts`<br>`verify-empty-catch.ts`<br>`verify-no-nested-ternary.ts`<br>`verify-no-unknown-casts.ts`<br>`templates/lefthook.yml` & CI | 需宿主安装 `typescript@^5` 或 `^6`（仅 AST 门禁） |
 | **[`find-simplifications`](skills/find-simplifications/SKILL.md)** | 代码删减与简化专项审计：6 维可删义务探针、`rg` 生产可达性实证、所有权与失败语义红线、引入成熟依赖的净删减门槛 | — | 无 |
 | **[`trim-cot-leakage`](skills/trim-cot-leakage/SKILL.md)** | 按读者任务核对示例与契约，清理注释 / JSDoc / README / Notes 中的会话推导痕迹（CoT 泄露）：HEAD 独立可验证法则、8 类泄露分类、豁免白名单、4 大「删过头」防护与中英文 `rg` 探针清单 | `references/recall-batteries.md` | 无 |
-| **[`frontend-quality`](skills/frontend-quality/SKILL.md)** | 沿用现有视觉体系，规划、实现和验收 Web 或小程序交互 | 数据与操作、布局与输入、状态与反馈 | 无 |
-| **[`visual-design`](skills/visual-design/SKILL.md)** | 新界面或视觉改版：确定风格、信息层级、排版、色彩和变量 | 单文件 | 无 |
+| **[`frontend-quality`](skills/frontend-quality/SKILL.md)** | 沿用现有视觉体系，规划、实现和验收 Web 或小程序交互 | 数据与操作、布局与输入、状态与反馈、无障碍 | 无 |
+| **[`visual-design`](skills/visual-design/SKILL.md)** | 新界面、视觉改版或图表选型，按任务确定视觉方向 | 构图与排版、配色与主题、图表选择 | 无 |
 | **[`change-summary`](skills/change-summary/SKILL.md)** | 按接收人的任务写变更说明、提测交接或升级指引 | 单文件 | 无 |
 | **[`public-content-check`](skills/public-content-check/SKILL.md)** | 在材料公开前核查隐私、真实数据、能力声明与第三方关系，不执行发布 | 公开风险审查 | 无 |
 
@@ -33,6 +34,7 @@
 npx skills@1.7.1 add . --list
 
 # 在目标项目中按名称选择；本地未发布版本可把仓库名替换成解压后的绝对路径
+npx skills add senmoxiu/agent-engineering-skills --skill agent-experience
 npx skills add senmoxiu/agent-engineering-skills --skill frontend-quality
 npx skills add senmoxiu/agent-engineering-skills --skill visual-design
 npx skills add senmoxiu/agent-engineering-skills --skill change-summary
